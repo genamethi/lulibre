@@ -105,6 +105,12 @@ precedence, panel-search scope, movement after a dead prefix and prompt text.
 The keyboard fixture logs command invocations in a temporary directory and
 does not copy to the system clipboard.
 
+`test/datasets.py` checks the shell and Make dataset entry points without a
+library: listing, blank/EOF selection, argument validation, paths with spaces,
+relative cache paths, adoption into a fresh directory and failed operations.
+Fetch operations are mocked and external process/network calls are forbidden
+by the fixture. The test uses temporary XDG/config paths and requires no downloads.
+
 tmux sends keys plainly, so the tests driven through tmux never see what a
 terminal with the kitty keyboard protocol sends (ghostty, kitty). There, a
 shifted key arrives as the key plus Shift along with the text it types, and

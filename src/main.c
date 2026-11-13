@@ -27,6 +27,7 @@ static const struct {
   {"stats", cmd_stats, "what is missing across the library"},
   {"run", cmd_run, "run a Lua script without the interface"},
   {"offline", cmd_offline, "read calibre's records and make the changes that wait (before calibre's server starts)"},
+  {"datasets", cmd_datasets, "list, fetch or adopt datasets for offline metadata lookups"},
 };
 
 static void usage(FILE *f) {

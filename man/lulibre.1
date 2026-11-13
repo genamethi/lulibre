@@ -67,6 +67,20 @@ Run a Lua file without the interface.
 Read calibre's records again and make the changes waiting for nothing to hold
 the library, then end: what lulibre's systemd unit runs before calibre's content
 server starts.
+.TP
+.BR datasets " [" list " | " fetch " \fIname\fR... | " add " \fIfile\fR...]"
+Manage datasets for offline metadata lookups, without a calibre library.
+Alone, list datasets and ask which to fetch; blank input or EOF fetches nothing.
+.B fetch
+accepts names, numbers or
+.BR all ;
+.B \-\-force
+fetches even fresh files and
+.B \-\-with PROGRAM
+selects a Kaggle executable.
+.B add
+links existing files without copying; quote paths containing spaces.
+Failures return a nonzero status.
 .SH COMMANDS IN THE INTERFACE
 Typed after
 .BR : .
