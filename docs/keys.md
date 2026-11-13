@@ -72,6 +72,18 @@ edit form, the browse column ...) have their own keys, listed below.
 
 ## Panels
 
+Panel movement, form editing and screen actions take precedence over global
+bindings. Help, the console, messages, the command prompt and window controls
+remain available through their global bindings unless the panel owns the key.
+Review also permits preview and yank commands. Screen actions take precedence
+when a key is shared; rebind a global utility to another key to reach it.
+
+Panels check the complete command for every candidate in a multi-key sequence.
+Sharing a prefix with an allowed command does not allow other commands or Lua
+function bindings through. A failed prefix gives its last key back to panel
+movement or actions. Rebinding takes effect while the panel remains open.
+Keys typed into a prompt are handled by the line editor.
+
 | Key | |
 |---|---|
 | `<Tab>` | from a window, go to the last panel used; in a panel, go to the next panel (`:focus panel`) |

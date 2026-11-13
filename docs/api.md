@@ -493,8 +493,18 @@ A list's keys are a screen's actions: `scrnman.create` names the screen
 and its actions, with the keys each is on by default and what it does;
 `keymap.set(screen, key, action)` rebinds them as it rebinds a place's
 (keys.md), and the list's bar shows the hint's actions with the keys they
-are on now. A key bound to no action of the screen does nothing in it,
-but for `?`, which shows help with the screen's actions first.
+are on now. Panel movement, form editing, screen actions and explicit `keys`
+take precedence over global bindings. Utility commands remain available:
+`help`, `console`, `messages`, `prompt`, `focus`, `split`, `close`, `only` and
+`resize`. A bar-tab panel also permits `source`.
+
+`pass = "preview yank"` permits additional global commands by their complete
+first word. Use it with a named `screen` or an explicit list of handled `keys`.
+The policy filters every candidate, including longer sequences and retries
+after an invalid prefix. An unlisted command or Lua function binding cannot
+pass through merely by sharing an allowed prefix. A dead prefix returns its
+last key to the panel's movement/actions. Keymap changes apply to open panels,
+including sequences already pending. Prompt input uses the line editor.
 
     scrnman.create("todo", {
       actions = { { "mark", "t", "tag the book todo" } },     -- name, keys, what it does

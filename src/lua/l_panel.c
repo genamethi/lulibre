@@ -70,9 +70,14 @@
  * j k gg G and paging move within the panel; q and Esc close it; Tab, ':'
  * and <C-w> keep their usual meaning. Every other key is returned by wait()
  * in the notation key maps use ("a", "<CR>", "<Space>", "<C-x>"), unless
- * the panel was given `keys` and `pass`: then a key not among `keys` that
- * begins a global binding to one of the `pass` commands runs that binding,
+ * the panel was given a named `screen` (or `keys`) and `pass`: a key it does not own that
+ * resolves to a global binding to one of the `pass` commands runs that binding,
  * so the preview can be paged or shown as an image from inside the panel.
+ * Every candidate in a sequence is checked; sharing an allowed prefix does
+ * not permit another command or a function binding. Help, console, messages,
+ * command prompts and window controls remain available unless the panel owns
+ * their key. Screen/form bindings and panel search take precedence. A dead
+ * global prefix retries its last key in the panel. Rebinding is live.
  * A column is a title, or {title, width}: width in columns, or 0 or less
  * for a share of what is left. Row styles: dim accent ok warn error, and
  * head and note, whose first cell is shown across the whole width. */

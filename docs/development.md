@@ -97,6 +97,14 @@ If a test can't run (a missing tool, no namespace, no luv), it prints
 `skipping` and the reason. Any other failure to start is a failure, not a
 skip, so read `make e2e`'s output for both. No test touches a real library.
 
+The C unit suite checks keymap candidate filtering, including shared prefixes,
+blocked longer sequences, leader keys and rebinding during a pending sequence.
+`test/screens.py` also checks the terminal input path: permitted and blocked
+commands sharing a prefix, console access during review, screen-action
+precedence, panel-search scope, movement after a dead prefix and prompt text.
+The keyboard fixture logs command invocations in a temporary directory and
+does not copy to the system clipboard.
+
 tmux sends keys plainly, so the tests driven through tmux never see what a
 terminal with the kitty keyboard protocol sends (ghostty, kitty). There, a
 shifted key arrives as the key plus Shift along with the text it types, and

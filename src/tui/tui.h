@@ -131,9 +131,15 @@ int keymap_unbind(struct keymap *km, unsigned modes, const char *spec);
 /* Feed one key. Returns the binding to run (a command, or a Lua function),
  * or NULL (pending or unbound). Valid until the keymap next changes. */
 const struct binding *keymap_feed(struct keymap *km, unsigned mode, uint32_t key);
-/* Does a binding in this mode begin with key and run one of these commands
- * (first words, separated by spaces)? */
-int keymap_starts(const struct keymap *km, unsigned mode, uint32_t key, const char *commands);
+/* Filter every candidate, including longer bindings and dead-prefix retries.
+ * The predicate runs synchronously and must not change the keymap. */
+typedef int (*keymap_allow_fn)(const struct binding *, const void *);
+const struct binding *keymap_feed_if(struct keymap *km, unsigned mode, uint32_t key,
+                                    keymap_allow_fn allow, const void *ud);
+int keymap_starts_if(const struct keymap *km, unsigned mode, uint32_t key, keymap_allow_fn allow, const void *ud);
+/* A command binding's first word belongs to this whitespace-separated list.
+ * Function bindings have no command word and return false. */
+int keymap_command_in(const struct binding *b, const char *commands);
 void keymap_free(struct keymap *km);
 /* For a hint on screen: the keys the global keymap has for a command line
  * in normal mode, or ":command" when it has none. The text is good until
@@ -516,7 +522,9 @@ void panel_focus(struct panel *p);
 void panel_set_size(struct panel *p, float size);
 /* Keys the script handles (panel_set_own) and the global commands, by first
  * word and separated by spaces, that its other keys may reach
- * (panel_set_pass): "preview yank" lets P and yy through. */
+ * (panel_set_pass): "preview yank" permits preview/copy commands. The policy
+ * checks complete bindings, including every candidate in a shared prefix.
+ * Utility bindings remain available unless claimed by the panel. */
 void panel_set_own(struct panel *p, int n, const uint32_t *keys);
 /* The panel is a screen's (ctxkeys.c's place): a key bound to one of its
  * actions reaches the script as the action's name, other keys not at all. */
@@ -526,6 +534,7 @@ void panel_set_view_of(struct panel *p, int place);
 int panel_place(const struct panel *p); /* -1 for none */
 void panel_set_pass(struct panel *p, const char *commands);
 int panel_passes(const struct panel *p, uint32_t key);
+int panel_allows_binding(const struct binding *b, const void *panel);
 void panel_unref(struct panel *p);  /* the opener's reference */
 int panel_is_open(const struct panel *p);
 void panel_on_event(struct panel *p, panel_event_fn *fn, void *ud);

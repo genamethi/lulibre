@@ -234,22 +234,30 @@ void panel_set_own(struct panel *p, int n, const uint32_t *keys) {
   p->nown = n > 0 ? n : 0;
 }
 
-/* Is this key one that goes past the panel to a global binding? Not when
- * the panel has it: its movement, its screen's actions, the keys it said
- * are its own. Help (?) goes past any panel; other commands only past a
- * panel that has said which keys are its own, and only those let through. */
-int panel_passes(const struct panel *p, uint32_t key) {
-  if (!p->open) return 0;
-  if (p->pending || ctx_bound(KC_PANEL, key)) return 0; /* the panel's movement, always its own */
-  if (p->place >= 0 && (p->ppending || ctx_bound(p->place, key))) return 0; /* its screen's actions */
-  if (p->form && (p->fpending || ctx_bound(KC_FORM, key))) return 0;         /* a form's */
+static int claims_key(const struct panel *p, uint32_t key) {
+  if (p->pending || ctx_bound(KC_PANEL, key)) return 1;
+  if (p->place >= 0 && (p->ppending || ctx_bound(p->place, key))) return 1;
+  if (p->form && (p->fpending || ctx_bound(KC_FORM, key))) return 1;
   for (int i = 0; i < p->nown; i++)
-    if (p->own[i] == key) return 0;
-  if (keymap_starts(p->t->km, MODE_NORMAL, key, "help")) return 1;
-  /* a tab of the bar: the bar's other tabs stay within reach */
-  if (p->t->screen_tab == p && keymap_starts(p->t->km, MODE_NORMAL, key, "source")) return 1;
-  if (!p->pass || (!p->nown && p->place < 0)) return 0;
-  return keymap_starts(p->t->km, MODE_NORMAL, key, p->pass);
+    if (p->own[i] == key || (p->own[i] == KEY_LEADER && p->t->km->leader == key)) return 1;
+  if (key == '/' || ((key == 'n' || key == 'N') && p->search)) return 1;
+  return 0;
+}
+
+/* Use the same policy for initial dispatch and every pending candidate.
+ * Explicit panel/form/screen bindings take precedence over utility commands. */
+int panel_allows_binding(const struct binding *b, const void *panel) {
+  const struct panel *p = panel;
+  if (!p->open || b->nkeys < 1) return 0;
+  uint32_t first = b->keys[0] == KEY_LEADER ? p->t->km->leader : b->keys[0];
+  if (claims_key(p, first)) return 0;
+  if (keymap_command_in(b, "help console messages prompt focus split close only resize")) return 1;
+  if (p->t->screen_tab == p && keymap_command_in(b, "source")) return 1;
+  return (p->nown || p->place >= 0) && keymap_command_in(b, p->pass);
+}
+
+int panel_passes(const struct panel *p, uint32_t key) {
+  return keymap_starts_if(p->t->km, MODE_NORMAL, key, panel_allows_binding, p);
 }
 
 int panel_place(const struct panel *p) {
