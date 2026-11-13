@@ -1,0 +1,51 @@
+{
+  "ISBN:9780980200447": {
+    "title": "Slow reading",
+    "authors": [
+      {
+        "url": "http://openlibrary.org/authors/OL6548935A/John_Miedema",
+        "name": "John Miedema"
+      }
+    ],
+    "number_of_pages": 92,
+    "classifications": {
+      "lc_classifications": [
+        "Z1003 .M58 2009"
+      ],
+      "dewey_decimal_class": [
+        "028/.9"
+      ]
+    },
+    "publishers": [
+      {
+        "name": "Litwin Books"
+      }
+    ],
+    "publish_date": "March 2009"
+  },
+  "ISBN:0385472579": {
+    "title": "Zen speaks",
+    "subtitle": "shouts of nothingness",
+    "authors": [
+      {
+        "url": "http://openlibrary.org/authors/OL223368A/Zhizhong_Cai",
+        "name": "Zhizhong Cai"
+      }
+    ],
+    "number_of_pages": 159,
+    "classifications": {
+      "lc_classifications": [
+        "BQ9265.6 .T7313 1994"
+      ],
+      "dewey_decimal_class": [
+        "294.3/927"
+      ]
+    },
+    "publishers": [
+      {
+        "name": "Anchor Books"
+      }
+    ],
+    "publish_date": "1994"
+  }
+}

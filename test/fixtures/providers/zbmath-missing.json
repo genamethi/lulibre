@@ -1,0 +1,9 @@
+{
+  "result": null,
+  "status": {
+    "execution": "Entry not found!...",
+    "execution_bool": false,
+    "internal_code": "successful access. Zero results.",
+    "status_code": 404
+  }
+}

@@ -6,6 +6,9 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Restored Crossref DOI and Open Library requests in batches of up to 20 identifiers, with separate cache records for each key. Crossref DOIs containing commas or whitespace use the single-record endpoint directly; incomplete or inconsistent batch replies are rejected without fallback requests.
+- Validated JSON metadata replies before caching them. Broken Crossref title and zbMATH responses no longer become missing records, and mismatched identities, invalid envelopes and unreadable records remain retryable failures. Genuine missing-record responses and provider pauses retain their existing behavior.
+
 - Persisted service pacing and requested pauses across process/script restarts, including HTTP-date Retry-After. Processes sharing a cache coordinate requests by rate group; Crossref DOI and title paths share a group. Waiting requests recheck cached answers before sending.
 - Fixed service-worker cancellation and setup failures stranding queued callers, and a new request replacing a failed result before older callers resumed. Invalid callback result maps and empty answer strings are rejected without caching them as missing records.
 
