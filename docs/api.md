@@ -508,3 +508,32 @@ but for `?`, which shows help with the screen's actions first.
 | `utils.md5(path)` | waits: the file's MD5, kept in the index |
 
 Each C module documents itself at the top of its `src/lua/l_*.c`.
+
+## Coordinated panel updates
+
+Rows may supply a unique string `key` and integer `revision`. The key identifies
+an item independently of its book `id`; the revision identifies its displayed
+content. Keys cannot contain zero bytes. `p:rows(rows)` preserves the selected
+key and its viewport offset. If that key disappears, selection falls back to
+the nearest remaining numeric position.
+
+`p:update { rows=rows, title=title, detail=band }` sends a single UI operation.
+It preserves the selection the UI has when the message arrives, including
+navigation performed while delivery was pending. It reports `<Update>` through
+`p:wait()` after application. `detail` optionally attaches an evidence panel.
+
+`p:wait()` returns `action, row, value, displayed`, where `displayed` contains
+`key` and `revision` captured on the UI thread. Existing callers may continue
+using the first two or three results. Actions are queued without eviction;
+movement, refresh, reload and update notifications are coalesced.
+
+`p:detail(key, revision, rows)` updates the attached evidence panel only while
+that key and revision remain selected. A selection change clears obsolete
+evidence on the UI thread. Closing either panel makes later delivery harmless.
+
+`uiman.list` accepts `key(item)` and `revision(item)` callbacks. Supply stable
+keys for mutable lists. Revisions are generated from displayed cells and the
+optional semantic revision callback. A queued action for changed content is
+refused with a message. Evidence callbacks run in a separate task, with one
+reader per view; navigation replaces the requested destination while a read
+waits. Closing the view cancels its reader.

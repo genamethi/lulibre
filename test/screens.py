@@ -68,6 +68,37 @@ cmdman.create("demoinput", function()
   collectgarbage()
   note("on_change let go|" .. tostring(held[1] == nil))
 end)
+-- Stable selection after rows arrive, and action delivery beyond the old buffer.
+cmdman.create("demoupdate", function()
+  local rows = {}
+  for i = 1, 30 do rows[i] = { "row " .. i, key = "item:" .. i, revision = 1 } end
+  local p <close> = uiman.panel { rows = rows, columns = { "Item" }, height = 0.5 }
+  p:cursor(20)
+  table.insert(rows, 1, { "inserted", key = "new", revision = 1 })
+  p:update { rows = rows, title = "updated" }
+  note("stable cursor|" .. p:cursor())
+  local _, _, _, displayed = p:wait()
+  note("stable key|" .. tostring(displayed.key))
+  for i = 1, 40 do p:send("take", i) p:send("<Refresh>") end
+  local n = 0
+  for i = 1, 41 do
+    local action = p:wait()
+    if action == "take" then n = n + 1 end
+  end
+  note("queued actions|" .. n)
+end)
+cmdman.create("demoevidence", function()
+  uiman.list {
+    title = "slow evidence", items = { "first", "second" }, keys = { "a" },
+    actions = { a = function(item) note("during evidence|" .. item) end },
+    band = { rows = function(item)
+      note("evidence start|" .. item)
+      taskman.sleep(1800)
+      note("evidence end|" .. item)
+      return { { item } }
+    end },
+  }
+end)
 -- a second task waiting on a panel is refused; the first still hears it close
 cmdman.create("demowait", function()
   local p <close> = uiman.panel { title = "two waits", rows = { { "a" } }, focus = false }
@@ -159,6 +190,10 @@ keys("y")            # refused: shown as an error
 keys(":lua evman.post('records_changed', { ids = {}, fields = {} })\r", 1)
 keys("z")            # c goes: z was bound to drop too
 keys("q", 0.6)
+keys(":demoupdate\r", 1)
+keys(":demoevidence\r", 0.5)
+keys("ja", 0.5)
+keys("q", 0.5)
 keys(":demoform\r", 1)
 keys("e", 0.6)       # pages, its value 6 to edit
 keys("\x7f9\r", 0.6)
@@ -276,6 +311,10 @@ def check(what, ok):
     fails += not ok
 
 
+check("a delivered row update preserves selection by key", "stable cursor|21" in got and "stable key|item:20" in got)
+check("refresh traffic cannot evict queued actions", "queued actions|40" in got)
+check("evidence reads do not block panel actions", "during evidence|second" in got and "evidence start|first" in got
+      and ("evidence end|first" not in got or got.index("during evidence|second") < got.index("evidence end|first")))
 check("a key bound to a function runs it, with the book under the cursor", "key|gx|1" in got)
 check("a key acts on the item under the cursor", "x|b|2" in got)
 check("and the items are read again after it; keymap.set rebinds a screen's action", "x|c|2" in got)

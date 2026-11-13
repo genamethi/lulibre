@@ -24,6 +24,17 @@ local wit = require "wit"
 local M = {}
 local own, get = require "lulib._expose" (M) -- internal (expose_modules)
 
+-- Proposal rows are replaced when ranking changes. Track an alternative by
+-- its content and provenance, independently of its temporary database id.
+local function alternative(a)
+  local parts = {}
+  for _, name in ipairs { "value", "edited", "source", "file", "start", "stop", "op" } do
+    local value = tostring(a[name])
+    parts[#parts + 1] = #value .. ":" .. value
+  end
+  return table.concat(parts, "|")
+end
+
 -- a score as a percentage
 local function shown_score(s)
   return s and ("%d%%"):format(math.floor(s * 100 + 0.5)) or ""
@@ -62,7 +73,7 @@ own.screen = {
 own.whole = { write = true, sync = true, deep = true, name = true, recall = true, fresh = true, discard = true, add = true,
               sources = true, prune = true }
 own.actions = {
-  accept = function(_, alt) return wit.accept(alt.id) end,
+  accept = function(_, alt) return wit.accept(alt.id, alt.edited) end,
   edit = function(e, alt)
     local value = uiman.input { prompt = e.field .. ": ", default = alt.edited or alt.value }
     if value then return wit.accept(alt.id, value) end
@@ -71,7 +82,7 @@ own.actions = {
   reject = function(_, alt) return wit.reject(alt.id) end,
   unmark = function(_, alt) return wit.unmark(alt.id) end,
   next = function(e, _, view)
-    view.which[e.key] = e.i % #e.alts + 1
+    view.which[e.key] = alternative(e.alts[e.i % #e.alts + 1])
     return true
   end,
   write = function()
@@ -219,22 +230,29 @@ function M.open(books, o)
   -- per book with wits, a heading and a row per field
   local function entries()
     local out = {}
-    local all, books = wit.all { deep = view.deep }
+    local review = wit.current()
+    local all, books = wit.all { review = review, deep = view.deep }
     for _, book in ipairs(view.filter or books) do
       local fields = all[book] or {}
+      local file = kept.file_of(book)
+      local stamp = file and (tostring(file.id) .. ":" .. tostring(file.indexed)) or ""
       if #fields > 0 then
         local title = bookman.get(book, "title")
-        out[#out + 1] = { book = book, head = title and title ~= "" and title or ("book " .. book) }
+        out[#out + 1] = { key = review .. ":" .. book .. ":head", book = book, head = title and title ~= "" and title or ("book " .. book) }
         for _, f in ipairs(fields) do
-          local key = book .. "\0" .. f.field
-          local i = which[key]
+          local key = review .. ":" .. book .. ":" .. f.field
+          local i
+          for n, a in ipairs(f.alts) do
+            if alternative(a) == which[key] then i = n break end
+          end
           if not i then
             for n, a in ipairs(f.alts) do
               if a.decision then i = n end
             end
           end
-          which[key] = math.min(i or 1, #f.alts)
-          out[#out + 1] = { book = book, field = f.field, alts = f.alts, i = which[key], key = key }
+          i = math.min(i or 1, #f.alts)
+          which[key] = alternative(f.alts[i])
+          out[#out + 1] = { book = book, field = f.field, alts = f.alts, i = i, key = key, stamp = stamp }
         end
       end
     end
@@ -264,6 +282,14 @@ function M.open(books, o)
     title = title, screen = "review", follow = true,
     columns = { { "", 1 }, { "Field", 16 }, "Record", "Proposed", { "Score", 5 }, { "From", 12 }, { "Sources", 20 } },
     items = entries,
+    revision = function(e)
+      if not e.alts then return "" end
+      local parts = { e.stamp, alternative(e.alts[e.i]) }
+      for _, a in ipairs(e.alts) do
+        parts[#parts + 1] = alternative(a) .. ":" .. tostring(a.agree) .. ":" .. tostring(a.disagree)
+      end
+      return table.concat(parts, "\0")
+    end,
     row = function(e)
       if e.note then return { e.note, style = "note" } end
       if e.head then return { e.head, id = e.book, style = "head" } end
