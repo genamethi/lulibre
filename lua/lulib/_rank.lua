@@ -1,4 +1,4 @@
---- What each value scores (design 16, 21, 39; ranking section). A score belongs to
+--- What each value scores. A score belongs to
 -- one value of one field, from three things, weighed by the settings rank_coverage,
 -- rank_agreement and rank_track:
 --

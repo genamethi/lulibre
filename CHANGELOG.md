@@ -6,6 +6,8 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Removed internal design-document references from the generated Lua API documentation.
+
 - Added a tmux guide covering image-enabled builds and notcurses startup parsing.
 
 - Fixed review selection and viewport movement when proposal rows arrive. Panel actions identify the displayed item and content; refreshes no longer evict queued actions. Evidence reads run separately and obsolete answers are discarded.

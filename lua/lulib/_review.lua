@@ -1,4 +1,4 @@
---- The review view (design 16, 18, 33, 34), a uiman.list on a review (wit).
+--- The review view, a uiman.list on a review (wit).
 --
 -- One field's wits per row, under a heading per book; space cycles a row
 -- through its alternatives. Accepting and rejecting only mark a row, and w

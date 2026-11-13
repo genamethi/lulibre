@@ -1,4 +1,4 @@
---- The sources for a book's fields (design 17, 39): the record, the file's
+--- The sources for a book's fields: the record, the file's
 -- own metadata, and the online records kept for the book. A grammar's
 -- parse is not a source.
 --

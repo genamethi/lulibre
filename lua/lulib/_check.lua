@@ -26,7 +26,7 @@ for w in ([[a an the of and or in on at to for from by with without into onto ov
   M.minor[w] = true
 end
 
---- The settings a check goes by, taken once by the command (design 3).
+--- The settings a check goes by, taken once by the command.
 function M.settings()
   local k <const>, base <const>, authors <const>, pages <const>, same <const> =
     setman.get("check_title_k", "check_title_base", "check_authors", "check_pages", "check_same")

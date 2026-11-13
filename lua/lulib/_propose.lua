@@ -2,8 +2,7 @@
 -- grammars find in a file, the file's identifiers (lulib._ids) and how much
 -- of a value is on its pages (lulib._check) are kept per file (lulib._kept).
 -- Then the parses and the online records are ranked, and per field the values
--- kept as wits, the first-ranked first, the others its alternatives (design
--- 16, 18, 19). Ranking reads nothing again: a new online answer, or a changed
+-- kept as wits, the first-ranked first, the others its alternatives. Ranking reads nothing again: a new online answer, or a changed
 -- setting, only ranks anew.
 --
 -- A record is only taken for the book if the book's pages bear it out
@@ -41,7 +40,7 @@ local M = {}
 local own, get = require "lulib._expose" (M) -- internal functions (expose_modules)
 
 --- What proposing goes by, taken once by the command that proposes
--- (design 3) and passed down: the settings, and the parses' track records
+-- and passed down: the settings, and the parses' track records
 -- as the journal has them.
 function M.settings()
   local coverage <const>, agreement <const>, weight <const>, after <const>, near <const>, same <const> =
@@ -289,7 +288,7 @@ function own.once(book, w)
   local text <close> = kept.reader(file)
   local found = file and ids.of(file, k, text, w.top) or {}
 
-  -- an online record is a parse too (design 39), ranked beside the
+  -- an online record is a parse too, ranked beside the
   -- grammars', once compared with the pages
   local srcs, records = {}, {}
   for _, s in ipairs(sources.of(book, file, found)) do
@@ -360,7 +359,7 @@ function M.propose(book, w)
   return n
 end
 
--- an answer arriving re-ranks the book (design 42)
+-- an answer arriving re-ranks the book
 local arrived, arrived_at
 evman.add("source_arrived", function(ev)
   -- (many answers come in a run; what proposing goes by is taken every few seconds)

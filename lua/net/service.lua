@@ -1,8 +1,8 @@
---- A service as a resource (design 41): its queue, its pace, its batch
+--- A service as a resource: its queue, its pace, its batch
 -- size, and its hold when the service says it is asked too much. A caller
 -- asks about one work and waits; one task per service asks the service,
 -- for as many waiting works as a request takes, no sooner than the pace
--- allows. Every answer is kept (design 43), for every library, in the
+-- allows. Every answer is kept, for every library, in the
 -- file path.netdb.
 --
 -- @submodule net
@@ -79,7 +79,7 @@ local function start(s)
 end
 
 -- The service's task: asks for what waits, at its pace, in batches. It
--- takes the contact address once, as it starts (design 3). However it
+-- takes the contact address once, as it starts. However it
 -- ends, a work queued as it ended is not left without a task.
 -- The answer for a key, and the tasks waiting for it woken.
 local function answer(s, key, a)

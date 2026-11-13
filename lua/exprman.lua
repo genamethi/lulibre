@@ -1,4 +1,4 @@
---- Grammars: patterns (expr) over a book's text (txt; design 11, 14, 15).
+--- Grammars: patterns (expr) over a book's text (txt).
 --
 -- A grammar's pattern matches the text from its start and captures a
 -- table of fields, each made by `field`: the value with its start and end

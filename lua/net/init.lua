@@ -1,4 +1,4 @@
---- Online lookups (design 39-43). Each service is a resource with a queue
+--- Online lookups. Each service is a resource with a queue
 -- (net.service): a caller asks about one work and waits; the
 -- service batches, paces and holds back by its own rules. Every answer is
 -- kept. Lookups run only on command (:enrich); contact_email is sent only
