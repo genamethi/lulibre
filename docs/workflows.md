@@ -289,7 +289,22 @@ tick; `:datasets list`, `:datasets fetch NAME... [force]`, and `:datasets add FI
 for a file fetched some other way, are the same by hand. `:enrich offline` asks
 nobody. `:enrich titles` looks for the titles in arXiv's snapshot as well, when it's
 here, and asks Crossref only about those it doesn't have.
-Each answer is kept in the index, and a kept answer is not asked for
+
+From a shell, `lulibre datasets` (or `make datasets` in the source tree) lists
+datasets and asks which to fetch. Enter names or numbers, or `all`; blank input
+or EOF fetches nothing. This command needs no calibre library.
+
+    lulibre datasets list
+    lulibre datasets fetch arxiv zbmath
+    lulibre datasets fetch openlibrary --force
+    lulibre datasets add "/path with spaces/arxiv.json"
+
+`fetch` validates every name before starting downloads and skips fresh files.
+`--with PROGRAM` selects a Kaggle executable. `add` links files into the folder
+beside `path.netdb`; it does not copy the data. Failed downloads or adoptions
+return a nonzero status, including when other requested operations succeeded.
+
+Each answer is kept in `path.netdb`, and a kept answer is not asked for
 again. An answer is a source of agreement for the parses, and a parse of
 its own: it proposes, ranked beside the grammars'.
 

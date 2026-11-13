@@ -418,11 +418,7 @@ cmdman.create("datasets", function(o)
   local datasets = require "lulib._datasets"
   local verb, rest = (o.args or ""):match("^(%a*)%s*(.*)$")
   if verb == "list" then
-    local out = {}
-    for _, ds in ipairs(datasets.list) do
-      out[#out + 1] = ("%-12s %s  [%s]\n    %s\n    %s; from %s."):format(ds.name, ds.title, datasets.state(ds), ds.useful, ds.size, ds.from)
-    end
-    return uiman.pager("datasets, kept in " .. datasets.dir(), table.concat(out, "\n\n"))
+    return uiman.pager("datasets", datasets.describe())
   elseif verb == "fetch" then
     local force = false
     for name in rest:gmatch("%S+") do

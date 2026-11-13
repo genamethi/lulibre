@@ -6,6 +6,8 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Restored `lulibre datasets` and `make datasets`: list, choose downloads, fetch named datasets or adopt existing files without opening a library. Blank input fetches nothing; invalid names are checked before downloading and failed operations return failure. Fresh and relative dataset directories are supported.
+
 - Fixed panel key routing so shared prefixes cannot execute unlisted commands or function bindings. Help, console and window utilities remain reachable, screen actions retain precedence, and dead prefixes return movement to the focused panel. Review permits preview and yank commands through the same policy.
 
 - Restored Lua API coverage for systemd integration, module exposure, iterator operations and case conversion. Added a native API inventory, panel method contracts and missing setting descriptions.

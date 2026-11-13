@@ -121,6 +121,7 @@ check: unit $(SETUP) doc-test
 	sh test/lint.sh
 	sh test/runtime.sh $(BIN)
 	sh test/net.sh $(BIN)
+	python3 -I test/datasets.py $(BIN)
 	sh test/reviews.sh $(BIN)
 	sh test/curl.sh $(BIN)
 	sh test/first.sh $(BIN)
@@ -133,6 +134,7 @@ e2e: $(BIN) $(SETUP)
 	sh test/lint.sh
 	sh test/runtime.sh $(BIN)
 	sh test/net.sh $(BIN)
+	python3 -I test/datasets.py $(BIN)
 	sh test/reviews.sh $(BIN)
 	sh test/curl.sh $(BIN)
 	sh test/first.sh $(BIN)
