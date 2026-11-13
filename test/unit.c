@@ -310,6 +310,59 @@ static void test_words(void) {
   ctx_free();
 }
 
+static int allow_command(const struct binding *b, const void *commands) {
+  return keymap_command_in(b, commands);
+}
+
+static const struct binding *feed_allowed(struct keymap *km, uint32_t key) {
+  return keymap_feed_if(km, MODE_NORMAL, key, allow_command, "allowed");
+}
+
+static void test_keymap_policy(void) {
+  struct keymap km = {0};
+  keymap_bind_as(&km, MODE_NORMAL, "xa", "allowed pair", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "xb", "blocked pair", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "x", "blocked exact", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "y", "allowed immediate", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "yy", "blocked longer", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "z", "blocked short", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "zz", "allowed longer", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "c", "blocked fallback", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "<Leader>a", "allowed leader", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "<Leader>b", "blocked leader", NULL, 0);
+  keymap_set_leader(&km, ",");
+  ok(keymap_starts_if(&km, MODE_NORMAL, 'x', allow_command, "allowed"), "a permitted binding admits its prefix");
+  ok(!keymap_starts_if(&km, MODE_NORMAL, 'c', allow_command, "allowed"), "a blocked binding does not admit its prefix");
+  ok(!keymap_starts_if(&km, MODE_VISUAL, 'x', allow_command, "allowed"), "prefix filtering respects modes");
+  ok(feed_allowed(&km, 'x') == NULL && km.npending == 1, "a blocked exact binding cannot steal a permitted longer one");
+  const struct binding *b = feed_allowed(&km, 'a');
+  eq(b ? b->command : NULL, "allowed pair", "the permitted sequence runs");
+  feed_allowed(&km, 'x');
+  ok(feed_allowed(&km, 'b') == NULL && !km.npending, "a shared prefix cannot admit an unlisted command");
+  b = feed_allowed(&km, 'y');
+  eq(b ? b->command : NULL, "allowed immediate", "a blocked longer sequence cannot delay an allowed exact binding");
+  ok(feed_allowed(&km, 'z') == NULL && km.npending == 1, "a permitted longer sequence waits for its remainder");
+  b = feed_allowed(&km, 'z');
+  eq(b ? b->command : NULL, "allowed longer", "the blocked shorter binding stays excluded");
+  feed_allowed(&km, 'x');
+  ok(feed_allowed(&km, 'c') == NULL && !km.npending, "dead-prefix retries still filter the standalone key");
+  feed_allowed(&km, ',');
+  b = feed_allowed(&km, 'a');
+  eq(b ? b->command : NULL, "allowed leader", "the configured leader matches in filtered input");
+  feed_allowed(&km, ',');
+  ok(feed_allowed(&km, 'b') == NULL && !km.npending, "leader prefixes do not bypass the policy");
+  feed_allowed(&km, 'x');
+  keymap_bind_as(&km, MODE_NORMAL, "xa", "blocked replacement", NULL, 0);
+  ok(feed_allowed(&km, 'a') == NULL && !km.npending, "rebinding during a pending sequence uses the current policy");
+  b = keymap_feed(&km, MODE_NORMAL, 'c');
+  eq(b ? b->command : NULL, "blocked fallback", "unrestricted keymaps retain ordinary binding behavior");
+  struct binding function = {0}, command = {.command = " \tconsole focus"};
+  ok(!keymap_command_in(&function, "console"), "a function binding has no permitted command word");
+  ok(keymap_command_in(&command, "help\tconsole"), "command matching accepts whitespace and arguments");
+  ok(!keymap_command_in(&command, "console-extra"), "command matching requires the entire command word");
+  keymap_free(&km);
+}
+
 static void test_lines(void) {
   size_t off[4], len[4];
   const char *s = "aaa bbb ccc";
@@ -335,6 +388,7 @@ int main(void) {
   test_quality();
   test_reentrant();
   test_words();
+  test_keymap_policy();
   test_lines();
   printf("C unit tests: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

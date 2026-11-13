@@ -206,6 +206,11 @@ const char *key_hint_in(char *buf, size_t size, const char *command) {
 }
 
 const struct binding *keymap_feed(struct keymap *km, unsigned mode, uint32_t key) {
+  return keymap_feed_if(km, mode, key, NULL, NULL);
+}
+
+const struct binding *keymap_feed_if(struct keymap *km, unsigned mode, uint32_t key,
+                                    keymap_allow_fn allow, const void *ud) {
   for (int attempt = 0; attempt < 2; attempt++) {
     if (km->npending == KEYSEQ_MAX) km->npending = 0;
     km->pending[km->npending++] = key;
@@ -215,6 +220,7 @@ const struct binding *keymap_feed(struct keymap *km, unsigned mode, uint32_t key
       const struct binding *b = &km->b[i];
       if (!(b->modes & mode) || b->nkeys < km->npending) continue;
       if (!keys_match(km, b->keys, km->pending, km->npending)) continue;
+      if (allow && !allow(b, ud)) continue;
       /* one of a view's goes before the global one on the same keys */
       if (b->nkeys == km->npending) exact = !exact || (b->modes & (MODE_LIST | MODE_PREVIEW)) || !(exact->modes & (MODE_LIST | MODE_PREVIEW)) ? b : exact;
       else longer = 1;
@@ -232,17 +238,26 @@ const struct binding *keymap_feed(struct keymap *km, unsigned mode, uint32_t key
   return NULL;
 }
 
-int keymap_starts(const struct keymap *km, unsigned mode, uint32_t key, const char *commands) {
+int keymap_starts_if(const struct keymap *km, unsigned mode, uint32_t key, keymap_allow_fn allow, const void *ud) {
   for (int i = 0; i < km->n; i++) {
     const struct binding *b = &km->b[i];
-    if (!(b->modes & mode) || !b->command || b->nkeys < 1 || !keys_match(km, b->keys, &key, 1)) continue;
-    size_t len = strcspn(b->command, " ");
-    for (const char *c = commands; *c;) {
-      size_t cl = strcspn(c, " ");
-      if (cl == len && !strncmp(c, b->command, len)) return 1;
-      c += cl;
-      while (*c == ' ') c++;
-    }
+    if (!(b->modes & mode) || b->nkeys < 1 || !keys_match(km, b->keys, &key, 1)) continue;
+    if (!allow || allow(b, ud)) return 1;
+  }
+  return 0;
+}
+
+int keymap_command_in(const struct binding *b, const char *commands) {
+  if (!b->command || !commands) return 0;
+  const char *command = b->command;
+  while (isspace((unsigned char)*command)) command++;
+  size_t len = strcspn(command, " \t\r\n");
+  if (!len) return 0;
+  for (const char *c = commands; *c;) {
+    while (isspace((unsigned char)*c)) c++;
+    size_t cl = strcspn(c, " \t\r\n");
+    if (cl == len && !strncmp(c, command, len)) return 1;
+    c += cl;
   }
   return 0;
 }

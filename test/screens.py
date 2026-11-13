@@ -99,6 +99,31 @@ cmdman.create("demoevidence", function()
     end },
   }
 end)
+-- A panel permits complete commands, not every binding sharing their prefixes.
+cmdman.create("keyallowed", function(o) note("allowed|" .. o.args) end)
+cmdman.create("keyblocked", function(o) note("blocked|" .. o.args) end)
+keymap.set("n", "ux", "keyallowed pair")
+keymap.set("n", "uy", "keyblocked pair")
+keymap.set("n", "t", "keyallowed short")
+keymap.set("n", "tt", "keyblocked longer")
+keymap.set("n", "v~", "console")
+keymap.set("n", "vb", "keyblocked utility")
+keymap.set("n", "<C-w>x", "keyblocked window")
+keymap.set("n", "<Leader>a", "keyallowed leader")
+keymap.set("n", "<Leader>b", "keyblocked leader")
+keymap.set("n", "<Leader>c", function() note("blocked|callback") end)
+scrnman.create("keyproof", { actions = { { "own", "o", "note the panel action" },
+                                         { "edit", "e", "type text" } } })
+cmdman.create("demokeys", function()
+  local p <close> = uiman.panel { title = "key routing", screen = "keyproof",
+    pass = "keyallowed", rows = { { "first" }, { "second" }, { "third" } } }
+  cmdman.create("keycursor", function() note("panel cursor|" .. tostring(p:cursor())) end)
+  while p:is_open() do
+    local action = p:wait()
+    if action == "own" then note("panel own") end
+    if action == "edit" then note("key text|" .. tostring(uiman.input { prompt = "text: " })) end
+  end
+end)
 -- a second task waiting on a panel is refused; the first still hears it close
 cmdman.create("demowait", function()
   local p <close> = uiman.panel { title = "two waits", rows = { { "a" } }, focus = false }
@@ -178,6 +203,9 @@ if pid == 0:
     os.execve(bin_, [bin_, "-L", os.path.join(t, "lib"), "-o", "path.sync=" + os.path.join(t, "sync")], env)
 
 
+terminal = bytearray()
+
+
 def pump(secs):
     end = time.time() + secs
     while time.time() < end:
@@ -188,6 +216,7 @@ def pump(secs):
             data = os.read(fd, 65536)
         except OSError:
             return
+        terminal.extend(data)
         if b"\x1b[c" in data:  # notcurses asks what the terminal is; the answer ends its questions
             os.write(fd, b"\x1b[?62;22c")
 
@@ -210,12 +239,41 @@ keys(":demoupdate\r", 1)
 keys(":demoevidence\r", 0.5)
 keys("ja", 0.5)
 keys("q", 0.5)
+keys(":demokeys\r", 0.7)
+keys("uy", 0.3)
+keys("ux", 0.3)
+keys("t", 0.3)
+short_ran = "allowed|short" in open(out).read()
+keys("vb", 0.3)
+keys("\x17x", 0.3)   # a disallowed command sharing the window prefix
+keys("\\a\\b\\c", 0.4)
+keys("uj", 0.3)      # a dead prefix must give j back to panel movement
+keys(":keycursor\r", 0.4)
+keys("/third\r", 0.4)
+keys(":keycursor\r", 0.4)
+console_at = len(terminal)
+keys("v~", 0.4)
+console_opened = b"console" in terminal[console_at:]
+keys("v~", 0.4)      # close the console while focus stays on the panel
+keys("e", 0.3)
+keys("uy\\b\r", 0.4) # typing cannot invoke global mappings
+keys(":lua keymap.set('n', 'ux', 'keyallowed rebound')\r", 0.4)
+keys("ux", 0.3)
+keys(":lua keymap.set('keyproof', 'u', 'own')\r", 0.4)
+keys("ux", 0.3)      # a newly bound screen action owns the prefix
+keys(":lua keymap.set('keyproof', '`', 'own')\r", 0.4)
+keys("`", 0.3)       # screen actions also take precedence over utilities
+keys("q", 0.4)
 keys(":demoform\r", 1)
 keys("e", 0.6)       # pages, its value 6 to edit
 keys("\x7f9\r", 0.6)
 keys("q", 0.6)
 keys(":demowits\r", 1)
 keys(":review\r", 1.5)
+review_console_at = len(terminal)
+keys("`", 0.4)
+review_console_opened = b"console" in terminal[review_console_at:]
+keys("`", 0.4)
 keys("j")            # the title's row, under the book's heading
 keys(" ")            # its second alternative
 keys("m")            # an action added to review
@@ -342,6 +400,17 @@ check("a delivered row update preserves selection by key", "stable cursor|21" in
 check("refresh traffic cannot evict queued actions", "queued actions|40" in got)
 check("evidence reads do not block panel actions", "during evidence|second" in got and "evidence start|first" in got
       and ("evidence end|first" not in got or got.index("during evidence|second") < got.index("evidence end|first")))
+check("only complete permitted bindings pass a panel", "allowed|pair" in got and "allowed|leader" in got
+      and "blocked|" not in got)
+check("a disallowed longer binding cannot delay an allowed exact binding", short_ran)
+check("a dead global prefix returns movement to the focused panel", "panel cursor|2" in got)
+check("panel search keeps its rows as the search target", "panel cursor|3" in got)
+check("the console opens from a panel through a rebound multi-key binding", console_opened)
+check("the console stays reachable during proposal review", review_console_opened)
+check("typing in a prompt does not run global bindings", "key text|uy\\b" in got)
+check("rebinding takes effect while a panel stays open", "allowed|rebound" in got)
+check("explicit screen actions take precedence over global prefixes and utilities", got.count("panel own") == 2
+      and got.count("allowed|rebound") == 1)
 check("a key bound to a function runs it, with the book under the cursor", "key|gx|1" in got)
 check("a key acts on the item under the cursor", "x|b|2" in got)
 check("and the items are read again after it; keymap.set rebinds a screen's action", "x|c|2" in got)

@@ -109,6 +109,9 @@ end
 -- @tparam[opt] function o.revision semantic content stamp in addition to cells
 -- Evidence reads run separately; changed displayed content invalidates queued
 -- actions. Selection and viewport are preserved on the UI thread at delivery.
+-- Global utility bindings remain available unless claimed by the panel.
+-- `pass` names additional permitted commands; shared prefixes do not admit
+-- unlisted bindings. Open panels observe keymap changes without reopening.
 function M.list(o)
   local items, bykey, versions = {}, {}, {}
   local sequence = 0

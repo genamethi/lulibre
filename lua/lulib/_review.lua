@@ -309,7 +309,7 @@ function M.open(books, o)
     return "review"
   end
   uiman.list {
-    title = title, screen = "review", follow = true,
+    title = title, screen = "review", follow = true, pass = "preview yank",
     columns = { { "", 1 }, { "Field", 16 }, "Live", "Accepted", "Proposed", { "Score", 5 }, { "From", 12 }, { "Sources", 20 } },
     items = entries,
     revision = function(e)

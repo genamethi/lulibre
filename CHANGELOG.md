@@ -6,6 +6,8 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Fixed panel key routing so shared prefixes cannot execute unlisted commands or function bindings. Help, console and window utilities remain reachable, screen actions retain precedence, and dead prefixes return movement to the focused panel. Review permits preview and yank commands through the same policy.
+
 - Restored Lua API coverage for systemd integration, module exposure, iterator operations and case conversion. Added a native API inventory, panel method contracts and missing setting descriptions.
 - Made API builds discover tools through recipe-local LuaRocks paths, with an explicit isolated documentation toolchain and preserved LDoc overrides. Builds now fail on warnings, unrendered Markdown, missing API entries and broken local links; the documentation site runs the same checks.
 
