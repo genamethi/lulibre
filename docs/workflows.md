@@ -311,6 +311,10 @@ its own: it proposes, ranked beside the grammars'.
 Each service is asked no sooner than its pace (arXiv every 5 seconds,
 Open Library every 2, Crossref every second), arXiv forty works at a time,
 and a service that says it is asked too much is left alone for a while.
+Pacing and requested pauses survive quitting or restarting scripts. Processes
+sharing `path.netdb` coordinate one request at a time per service rate group;
+Crossref's DOI and title paths share a group. A paused service reports the pause
+instead of retrying automatically. Cached answers remain available during a pause.
 Nothing is asked but on command. `contact_email`, when set, goes with each
 request; some services answer faster for it.
 

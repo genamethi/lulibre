@@ -90,7 +90,9 @@ service.define("crossref", {
 -- title agrees (lulib._check.titles_agree), or no record. Whether it is the book
 -- is for proposing to say, which has the book's authors and pages.
 service.define("crossref-title", {
-  ident = "title", pace = 2, hold = 300, batch = 1,
+  -- Both paths use Crossref's same API pool and must share pauses/requests.
+  -- https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication
+  ident = "title", pace = 2, hold = 300, batch = 1, rate_group = "crossref",
   request = function(keys, mail)
     local key = keys[1]
     local body, code, retry = net().get("https://api.crossref.org/works?rows=3&query.bibliographic=" .. encode(key), mail)

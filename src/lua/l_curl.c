@@ -12,6 +12,7 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <curl/curl.h>
 
 #include <lua.h>
 #include <lauxlib.h>
@@ -132,7 +133,17 @@ static int requests_gc(lua_State *L) {
   return 0;
 }
 
+/* HTTP-date parsing, including Retry-After's date form (RFC 9110 10.2.3).
+ * https://curl.se/libcurl/c/curl_getdate.html */
+static int l_getdate(lua_State *L) {
+  time_t stamp = curl_getdate(luaL_checkstring(L, 1), NULL);
+  if (stamp == (time_t)-1) lua_pushnil(L);
+  else lua_pushinteger(L, (lua_Integer)stamp);
+  return 1;
+}
+
 int luaopen_curl(lua_State *L) {
+  static const luaL_Reg fns[] = {{"getdate", l_getdate}, {NULL, NULL}};
   struct curl_uv **c = lua_newuserdatauv(L, sizeof *c, 0);
   *c = curl_uv_open(lapi_app(L)->lloop);
   if (luaL_newmetatable(L, CURL_MT)) {
@@ -140,7 +151,7 @@ int luaopen_curl(lua_State *L) {
     lua_setfield(L, -2, "__gc");
   }
   lua_setmetatable(L, -2);
-  lua_newtable(L);
+  luaL_newlib(L, fns);
   lua_pushvalue(L, -2);
   lua_pushcclosure(L, l_req, 1);
   lua_setfield(L, -2, "req");
