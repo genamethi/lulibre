@@ -1,5 +1,4 @@
---- The packaged grammar "pages": a file's first pages read as a person reads
--- them. A cover sheet that labels its fields, a thesis cover's template, the
+--- Extracts metadata from page layouts and title-page line roles. A cover sheet that labels its fields, a thesis cover's template, the
 -- cataloguing block and copyright line of a book's verso, a series named on
 -- its page, a journal's heading, and the title page by its lines' roles: the
 -- largest for the title, the names under it for the authors. Each value says which

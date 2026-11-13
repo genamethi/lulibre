@@ -44,6 +44,9 @@ help:
 	@echo "  make check           unit tests and the setup test (no calibre needed)"
 	@echo "  make unit            unit tests: C (build/test/unit, build/test/core)"
 	@echo "  make e2e             every end-to-end test"
+	@echo "  make doc-tools       install pinned documentation tools into build/docs-tools"
+	@echo "  make api             generate and validate build/api (requires documentation tools)"
+	@echo "  make doc-test        documentation tool and link tests, without network access"
 	@echo
 	@echo "  make install         install under PREFIX ($(PREFIX)); DESTDIR=dir stages it"
 	@echo "  make uninstall       remove what install put there"
@@ -114,10 +117,11 @@ unit: $(BIN) $(UNIT) $(CORE)
 	$(UNIT)
 	$(CORE)
 
-check: unit $(SETUP)
+check: unit $(SETUP) doc-test
 	sh test/lint.sh
 	sh test/runtime.sh $(BIN)
 	sh test/net.sh $(BIN)
+	sh test/reviews.sh $(BIN)
 	sh test/curl.sh $(BIN)
 	sh test/first.sh $(BIN)
 	sh test/units.sh $(BIN)
@@ -129,6 +133,7 @@ e2e: $(BIN) $(SETUP)
 	sh test/lint.sh
 	sh test/runtime.sh $(BIN)
 	sh test/net.sh $(BIN)
+	sh test/reviews.sh $(BIN)
 	sh test/curl.sh $(BIN)
 	sh test/first.sh $(BIN)
 	sh test/units.sh $(BIN)
@@ -142,11 +147,29 @@ e2e: $(BIN) $(SETUP)
 # ---- the API reference (LDoc: config.ld) ----
 
 LDOC ?= ldoc
+LUAROCKS ?= luarocks
+DOC_LUA_VERSION ?= 5.4
+DOC_ROCKS_TREE ?= $(CURDIR)/build/docs-tools
+DOC_PYTHON ?= python3
+API_DIR ?= build/api
+API_SITE ?= 0
+api doc-tools: export DOC_COMMAND := $(LDOC)
+api doc-tools: export DOC_ROCKS := $(LUAROCKS)
+api doc-tools: export DOC_VERSION := $(DOC_LUA_VERSION)
+api doc-tools: export DOC_TREE := $(DOC_ROCKS_TREE)
+api: export DOC_OUTPUT := $(API_DIR)
+api: export DOC_SITE := $(API_SITE)
 api:
-	@command -v $(firstword $(LDOC)) >/dev/null || { echo "LDoc not found: luarocks --local install ldoc, or make api LDOC='lua path/to/ldoc.lua'"; exit 1; }
-	rm -rf build/api
-	$(LDOC) .
-	@echo "the API reference is in build/api/index.html"
+	$(DOC_PYTHON) tools/docs/build.py
+
+# Explicit installation only; api never installs tools or changes user config.
+doc-tools:
+	$(DOC_PYTHON) tools/docs/tool.py --install
+
+# Tool discovery is tested without LDoc or network access; generated reference
+# coverage and links are checked by api after a real LDoc build.
+doc-test:
+	$(DOC_PYTHON) test/docs.py
 
 # ---- installing ----
 
@@ -178,7 +201,8 @@ LUA_VERSION = $(LUA_VER)
 ROCKS = --local
 ROCKS_INCDIR = $(if $(and $(filter $(LUA_VER),$(LUA_VERSION)),$(wildcard build/lua-inc/lua.h)),LUA_INCDIR=$(CURDIR)/build/lua-inc)
 rocks:
-	luarocks $(ROCKS) --lua-version $(LUA_VERSION) install --deps-only lulibre-dev-1.rockspec $(ROCKS_INCDIR)
+	@command -v "$(LUAROCKS)" >/dev/null || { echo "LuaRocks not found: set LUAROCKS to its executable"; exit 1; }
+	"$(LUAROCKS)" $(ROCKS) --lua-version $(LUA_VERSION) install --deps-only lulibre-dev-1.rockspec $(ROCKS_INCDIR)
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/lulibre
@@ -195,4 +219,4 @@ clean:
 distclean:
 	rm -rf build config.mk config.h config.status
 
-.PHONY: all help status builds api unit check e2e install datasets rocks uninstall clean distclean
+.PHONY: all help status builds api doc-tools doc-test unit check e2e install datasets rocks uninstall clean distclean

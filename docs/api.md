@@ -1,8 +1,7 @@
 # Lua API
 
 lulibre runs Lua 5.4 or 5.5. `~/.config/lulibre/init.lua` runs at start, as
-the first task. Empty, or missing, lulibre works the same: everything
-below is there without it.
+the first task. An empty or missing init.lua leaves the packaged commands and APIs available.
 
     :lua CODE                   Lua, as a task (dofile runs a file)
     lulibre run FILE [args]     a Lua file with no interface; print goes to stdout
@@ -71,11 +70,11 @@ found first, then `lua/` in the configuration folder, then the module
 prefix `path.modtree` names. A module of yours is required under a name
 of its own.
 
-Two parts are C's unless a handler of yours takes their place, set as a
-field; setting it to nil gives the part back. A handler runs as a task,
-so it can wait. setman and `lulib.opt` reach both by name, `ocr_eng` and
-`store.calibre`, though they are no settings of the store: the command
-line and the saved state hold none.
+OCR and calibre writes use native implementations unless a script assigns
+`utils.ocr_eng` or `store.calibre`. Assign nil to restore the native handler.
+Handlers run as tasks and may wait. `setman` and `lulib.opt` also access these
+handlers by the names `ocr_eng` and `store.calibre`; handlers are not persisted
+settings and cannot be supplied through the command line.
 
     utils.ocr_eng = function(path, page, lang) return utils.exec({ "my-ocr", path, tostring(page) }).stdout end
 
@@ -195,7 +194,7 @@ lulibre's back. [Keys and commands](keys.md) has the key notation.
 | `bookman.get(id)` | a book, or nil |
 | `bookman.get(id, field)` | the field's value as a string, `""` when it has none (an unknown author too); `identifier:TYPE` one identifier's value; nil when there is no such book |
 | `bookman.count(filter)` | number |
-| `bookman.authors()` `bookman.tags()` | `{ {name=, books=}, ... }`, most used first |
+| `bookman.authors()` `bookman.tags()` `bookman.series()` | `{ {name=, books=}, ... }`, most used first |
 | `bookman.files(id)` | what the index holds of the book's files: `{ {path=, format=, outcome=, pages=, ...}, ... }` |
 
 A **book** is `{ id, title, authors = {...}, author = "A & B", tags =
@@ -347,27 +346,33 @@ read by their layouts: cover sheets,
 cataloguing blocks, copyright lines, series, journals, the title page. A grammar
 can also be a function, `fn(t, book)`, returning fields.
 
-A **wit** is a value for a book's field, with the source that gave it,
-kept until a review writes or rejects it. `:propose` makes them from the
-grammars' parses, the file's identifiers and the online records, and adds
-them to the current review; `:review` shows it. Accepting and rejecting
-only mark; `wit.write` does what is marked. A review keeps its own proposals
-and marks, and writing in one changes no other. A field is named as calibre's metadata sources name
-it: `title`, `authors`, `publisher`, `series`, `pubdate`, `tags`, and
-`identifier:TYPE` for one identifier (`identifier:isbn`, its value
-`9780387900407`), which accepting adds to the book's identifiers.
+A **wit** is an immutable candidate for a book's field, with its source and
+originating review. Reviews contribute alternatives; each book/field has one
+shared accepted reference. An empty reference follows the live library value.
+An accepted empty string instead means an intentional blank. Editing in review
+creates a manual candidate; editing elsewhere changes only the live record.
+Reranking replaces active contributions without replacing an accepted candidate.
+A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate`,
+`tags`) or `identifier:TYPE` for one identifier.
 
     local wit = require "wit"
 
 | | |
 |---|---|
-| `wit.set(book, wits [, review])` | replaces the book's wits, keeping what is marked: each `{field=, value=, source=, score=, agree=, disagree=, file=, start=, stop=, hidden=}`, a field's in rank order |
-| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep |
-| `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | mark a field's wit, or take the mark off |
-| `wit.write([review])` | waits: what is marked, as one operation, and takes it from the review: the batch and how many fields |
+| `wit.set(book, wits [, review])` | replaces active contributions, preserving accepted references: each `{field=, value=, source=, score=, agree=, disagree=, file=, start=, stop=, hidden=}`, a field's in rank order |
+| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, shared `accepted`, and `stale`; alternatives include `review` and `review_name` |
+| `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | select a shared candidate, reject a contribution, or follow the live value |
+| `wit.write([review])` | waits: writes a snapshot for the review's fields; returns batch and field count; clears only submitted revisions, preserving newer choices |
 | `wit.current()` `wit.open(review)` `wit.new([name])` `wit.name(review, name)` `wit.discard(review)` `wit.reviews()` `wit.books([{review=, deep=}])` | the reviews |
+| `wit.accepted(book, field)` | the shared accepted candidate (or nil) and monotonic revision |
+| `wit.manual(review, book, field, value)` | create and accept a manual candidate |
+| `wit.prepare(review [, books])` / `wit.prepare_from(review [, books])` | snapshot shared decisions / this review's own suggestions without writing; pass the snapshot to `wit.write` after confirmation |
+| `wit.select_review(review [, book, field, books])` | select this review's first contribution for one field or all matching fields |
+| `wit.changed(review)` / `wit.drop_changed(review)` | inspect or drop contributions whose baseline changed; dropping preserves the accepted reference |
+| `wit.context(review [, settings])` | read or replace captured generation choices as a detached table |
+| `lulib._propose.changed(review)` | regenerate only changed fields using captured choices; returns count or nil and reason if choices are unavailable |
 | `wit.prune([review])` | drops the proposals whose value the record now holds |
-| `lulib._propose.propose(book, w)` | waits: rank the book's values, reading only what was not kept, and keep them in the current review; `w` is `lulib._propose.settings()` |
+| `lulib._propose.propose(book, w [, review])` | waits: rank the book's values, reading only what was not kept, and keep them in the captured review; `w` is `lulib._propose.settings()` |
 | `lulib._ids` | a file's identifiers, and which are its own: `in_text`, `in_metadata`, `in_name`, `of`, `book`; `finders`, what finds them, each kept apart: add yours and only it runs |
 | `lulib._check` | how much of a value is on a file's pages, and whether a record is this book: `count`, `share`, `title`, `length`, `record`, `title_match`, `titles_agree`, `phrase`, `headline`, `minor` |
 | `lulib._kept` | what was worked out from a file, kept while the file is as it was read |
@@ -378,7 +383,12 @@ it: `title`, `authors`, `publisher`, `series`, `pubdate`, `tags`, and
 | `uiman.again(command, {args=, selection=})` | runs a command made in Lua so that it may open a second copy of a screen already open (`:new`) |
 | `lulib._rank`, `trust`, `lulib._sources` | what each value scores: how sure its reading is, agreement with the sources, and the record of review decisions on where it came from |
 | `mesr.found(value, text [, skip])` | how many of value's words the text holds as whole words, then how many there are; skip, a table of folded words not to count |
-| `mesr.cmp(kind, a, b)` `mesr.score(kind, a, b)` `mesr.fuzzy(query, s)` | `"equal"`, `"contains"`, `"contained"`, `"near"` or `"differs"`, then both scores; kind `text`, `people`, `tags`, `date`, `ident`, or a field's name, compared as its kind (`pubdate` as a date, `identifier:isbn` as an identifier) |
+| `mesr.cmp(kind, a, b)` | `"equal"`, `"contains"`, `"contained"`, `"near"` or `"differs"`, then both scores; kind `text`, `people`, `tags`, `date`, `ident`, or a field's name, compared as its kind (`pubdate` as a date, `identifier:isbn` as an identifier) |
+
+`mesr.score(kind, a, b)` returns the directional similarity score from a to b.
+`mesr.fuzzy(query, candidate)` returns a fuzzy-match score (higher is better),
+or nil when no match exists. `mesr.canonical(kind, value)` normalizes an
+identifier, or returns nil when it is invalid.
 
 ## Online lookups
 
@@ -400,6 +410,7 @@ alone for its hold when it says it is asked too much.
     local sql = require "sql"
     local db = sql.open(path)                 -- raises when it cannot
     for _, row in ipairs(sql.run(db, "SELECT name FROM t WHERE instr(fold(name), ?) > 0", "erdos")) do ... end
+    db:close()
 
 | Call | Does |
 |---|---|
@@ -411,8 +422,9 @@ The connection is
 into lulibre, with everything else it does. Every connection it opens has lulibre's two SQL functions:
 `fold(s)`, s without case, accents or styled letters, the key filters
 compare by; and `find(s, pattern)`, a Lua pattern match. Queries
-run on the Lua thread and do not wait like the calls above: a long one
-holds the other tasks up.
+run synchronously on the Lua thread rather than yielding to the task scheduler: a long one
+holds the other tasks up. Close connections explicitly with `db:close()`;
+this binding does not provide a `<close>` metamethod.
 
 ## Requests: curl
 
@@ -435,7 +447,7 @@ with a body; `timeout` is in milliseconds.
 |---|---|
 | `uiman.notify(msg [, "error"])` `print(...)` | the message line, and the log |
 | `uiman.exec(line)` | run a command line |
-| `uiman.mark(id [, on])` | |
+| `uiman.mark(id [, on])` | set or clear a book's mark; omitted `on` toggles it |
 | `uiman.jump(id)` | waits: the list's cursor to a book; false if the book is not in the list |
 | `uiman.filter([text])` | waits: the filter, or set it |
 | `uiman.pick(items [, {title=}])` | waits: the item picked and its index, or nil |
@@ -446,9 +458,29 @@ with a body; `timeout` is in milliseconds.
 | `scrnman.create(name, {title=, actions=, hint=, place=, tab=, views=})` | a screen: its actions (`{name, keys, what it does}`) and those its hint shows; where its views go, `place = {kind=, size=}` with kind `band` (along the bottom), `column` (down the left), `over` (in the list's place), `tiled` (beside the focused window), `float` (a box above the windows) or `overlay` (over all of them), unless the one opening a view says otherwise; `tab = true` gives it a tab in the bar, which runs the command named as the screen, and its view stands in the list's place while it is open. `views = { about = {kind=, size=} }` names windows beside the main one: `uiman.panel{screen = name, view = "about"}` opens one, and it closes with the screen's main panel. Made again under its name, it replaces the one before |
 | `scrnman.set(name, {hint=, title=, place=})` | a screen's, or one of lulibre's places' (`console`, `pager`, `picker`, `select`, `panel`, `line`), hint and title; `hint = {}` shows none. `place = {kind=, size=}` moves a screen's views, the console (the next time it opens) or `preview` (`band`, `column` or `tiled`, at once). Until `:restart-scripts` |
 | `uiman.panel{...}` | a panel of rows the task that opened it steers; with `screen=`, a key bound to one of the screen's actions comes back from `p:wait()` as the action's name; with `form = true`, its rows (`{label, value}`) are a form's fields, and the place `form`'s `edit` asks for a field's value on the line, `p:wait()` returning `"edit"`, the row and the value; `p:wait()` waits for its keys; one task at a time waits on a panel, and a second one's `p:wait()` raises |
-| `uiman.clipboard([text])` `uiman.edit_file(path)` `uiman.in_terminal(argv)` | wait |
-| `uiman.progress(text)` `uiman.status(name, text [, style])` `uiman.log(text [, level])` | |
+| `uiman.clipboard([text])` | waits: read text (or nil), or copy text and return whether copying succeeded |
+| `uiman.edit_file(path)` `uiman.in_terminal(argv)` | wait: hand over the terminal until the editor or process exits; return its status, or nil and why it could not start |
+| `uiman.progress(text)` | replace the progress message; nil clears it |
+| `uiman.status(name, text [, style])` | set a named status badge; nil text removes it; style is `accent`, `ok`, `warn`, `error` or `dim` |
+| `uiman.log(text [, level])` | append to the log at `info` by default; levels are `error`, `warn`, `info`, `debug` |
 | `uiman.theme.<name> = colour` | the interface's colours |
+
+Keep a panel in a `<close>` variable to close it on return, error or task
+cancellation. A closed panel's `p:wait()` returns nil. Setters send UI
+messages and return immediately; the cursor getter waits for the UI response.
+
+| Panel method | Contract |
+|---|---|
+| `p:title(text)` `p:help(text)` `p:columns(columns)` | replace the title, hint or column definitions; a column is a title or `{title, width}` |
+| `p:cursor([row])` | waits: optionally select a one-based row, then return the current row, or nil for an empty/closed panel |
+| `p:is_open()` | whether the Lua handle has observed the panel as open; does not wait for UI messages |
+| `p:close()` | close the panel; subsequent closes are harmless |
+| `p:hide()` `p:show()` `p:focus()` | hide without closing, show again, or show and focus |
+| `p:preview(book_or_text)` | pin the preview to a book id or explanatory text; nil resumes following rows |
+| `p:height(share)` | resize to a fraction of the screen, from 0.1 to 0.9 |
+| `p:keys(keys)` | replace the list of keys handled by the panel |
+| `p:tabs(names, current)` | replace tab labels and the selected one-based tab; a click reports `"<Tab>"` and its index through `p:wait()` |
+| `p:send(action [, row])` | queue an event for this panel from another task; it does not invoke an action handler itself |
 
 `uiman.list` shows a sequence, one item to a row, and `uiman.form` a
 record, one field to a row. Each waits until it is closed, and reads its
@@ -502,9 +534,42 @@ but for `?`, which shows help with the screen's actions first.
 | `taskman.wake(id)` | ends task id's sleep now, timed or not: true if it slept |
 | `taskman.self()` | the running task's id; nil outside a task |
 | `taskman.yield()` | waits: the other tasks take a turn |
-| `taskman.tasks()` `taskman.cancel(id)` | |
-| `utils.exec(argv [, {stdin=, cwd=, timeout=}])` | waits: `{code=, stdout=, stderr=, ...}` |
-| `utils.index{pages=, force=, filter=}` | waits: index the files |
-| `utils.md5(path)` | waits: the file's MD5, kept in the index |
+| `taskman.tasks()` | `{ {id=, name=, state=}, ... }` for active tasks |
+| `taskman.cancel(id)` | requests cancellation; returns whether the task was found; resources close as the task stops |
+| `utils.exec(argv [, {stdin=, cwd=, timeout=}])` | waits: `{code=, signal=, stdout=, stderr=, timed_out=}`; nil and a message if startup failed; timeout is milliseconds |
+| `utils.index{pages=, force=, retry=, filter=}` | waits: index files; returns `{files=, queued=, ok=, failed=, missing=, seconds=}`, or nil and a message; joins an active indexing run |
+| `utils.md5(path)` | waits for an uncached hash: 32 hexadecimal digits, or nil and a message; cached until file size or modification time changes |
 
-Each C module documents itself at the top of its `src/lua/l_*.c`.
+The [API inventory](api-coverage.md) maps native modules to their reference
+sections and distinguishes public extension points from internal helpers.
+The generated reference documents Lua modules; `:help` reads the installed
+Markdown guides rather than generated HTML.
+
+## Coordinated panel updates
+
+Rows may supply a unique string `key` and integer `revision`. The key identifies
+an item independently of its book `id`; the revision identifies its displayed
+content. Keys cannot contain zero bytes. `p:rows(rows)` preserves the selected
+key and its viewport offset. If that key disappears, selection falls back to
+the nearest remaining numeric position.
+
+`p:update { rows=rows, title=title, detail=band }` sends a single UI operation.
+It preserves the selection the UI has when the message arrives, including
+navigation performed while delivery was pending. It reports `<Update>` through
+`p:wait()` after application. `detail` optionally attaches an evidence panel.
+
+`p:wait()` returns `action, row, value, displayed`, where `displayed` contains
+`key` and `revision` captured on the UI thread. Existing callers may continue
+using the first two or three results. Actions are queued without eviction;
+movement, refresh, reload and update notifications are coalesced.
+
+`p:detail(key, revision, rows)` updates the attached evidence panel only while
+that key and revision remain selected. A selection change clears obsolete
+evidence on the UI thread. Closing either panel makes later delivery harmless.
+
+`uiman.list` accepts `key(item)` and `revision(item)` callbacks. Supply stable
+keys for mutable lists. Revisions are generated from displayed cells and the
+optional semantic revision callback. A queued action for changed content is
+refused with a message. Evidence callbacks run in a separate task, with one
+reader per view; navigation replaces the requested destination while a read
+waits. Closing the view cancels its reader.

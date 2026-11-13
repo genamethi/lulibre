@@ -6,6 +6,21 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Restored Lua API coverage for systemd integration, module exposure, iterator operations and case conversion. Added a native API inventory, panel method contracts and missing setting descriptions.
+- Made API builds discover tools through recipe-local LuaRocks paths, with an explicit isolated documentation toolchain and preserved LDoc overrides. Builds now fail on warnings, unrendered Markdown, missing API entries and broken local links; the documentation site runs the same checks.
+
+- Changed reviews to share one accepted choice per book and field while retaining each review's contributions and provenance. Manual edits in review create shared pending candidates; edits elsewhere affect the live record.
+- Added confirmed writes, selecting and writing this review's suggestions, changed-value indicators, and dropping or regenerating stale contributions using saved generation choices.
+- Fixed pending choices and newly generated contributions being removed by completion of an older write. Captured review destinations survive switching views; cancelled enrichment children settle their parent.
+- Migrated saved marks to shared choices without deleting alternatives. Conflicting old marks select the most recently opened review, then newest candidate, because old databases did not record acceptance order.
+
+- Removed internal design-document references from the generated Lua API documentation.
+
+- Added a tmux guide covering image-enabled builds and notcurses startup parsing.
+
+- Fixed review selection and viewport movement when proposal rows arrive. Panel actions identify the displayed item and content; refreshes no longer evict queued actions. Evidence reads run separately and obsolete answers are discarded.
+- Fixed cycling alternatives losing the chosen value after reranking, and accepting an edited alternative clearing the edit.
+
 \* 0.4.0-pre-alpha includes every change made for 0.3.0, which was not released.
 
 - Added saved reviews. A review keeps its own proposals and marks, and can be named, reopened, discarded and added to. `a`, `e` and `r` only mark; `w` writes what is marked as one batch; `:review deep` shows what a review otherwise hides.

@@ -582,6 +582,18 @@ void panel_clear_rows(struct panel *p);
 void panel_add_row(struct panel *p, int ncells, const char *const *cells, sqlite3_int64 id,
                    int style);
 int panel_cursor(const struct panel *p); /* 0-based; -1 when empty */
+/* Row keys identify displayed items independently of their book id. A
+ * revision identifies the displayed content. Positions are owned snapshots
+ * taken and restored on the UI thread; restore consumes the key. */
+void panel_row_identity(struct panel *p, int row, const char *key, long long revision);
+const char *panel_row_key(const struct panel *p, int row, long long *revision);
+struct panel_position {
+  char *key;
+  int row, offset;
+};
+struct panel_position panel_position(const struct panel *p);
+void panel_restore(struct panel *p, struct panel_position *position);
+
 void panel_set_cursor(struct panel *p, int row);
 /* Returns 1 if the key was the panel's. */
 int panel_key(struct tui *t, struct panel *p, uint32_t key);

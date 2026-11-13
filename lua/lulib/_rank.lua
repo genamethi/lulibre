@@ -1,6 +1,6 @@
---- What each value scores (design 16, 21, 39; ranking section). A score belongs to
--- one value of one field, from three things, weighed by the settings rank_coverage,
--- rank_agreement and rank_track:
+--- Scores each candidate field value independently.
+-- The settings `rank_coverage`, `rank_agreement` and `rank_track` weight
+-- three sources of evidence:
 --
 -- - how sure its reading is: `sure` on the value, as its grammar says, or
 --   `grammar_sure`; an online record's by how much of it is on the pages;

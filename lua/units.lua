@@ -1,5 +1,5 @@
---- lulibre's systemd units around calibre's content server. Three settings
--- say which units there are:
+--- Inspects and manages systemd integration for calibre's content server.
+-- Three settings control the generated units and drop-ins:
 --
 -- - `server_hook = true`: lulibre.service, run before each start of the
 --   server's unit: `lulibre offline`, which reads calibre's records and
@@ -32,10 +32,17 @@ local uv = require "luv"
 
 local here = select(2, ...) -- this file, as require found it: the packaged modules' folder is its own
 
+--- Unit that runs pending offline operations before the server starts.
 M.HOOK = "lulibre.service"
+--- Drop-in that enables calibre's OPF writer in the content server.
 M.DROPIN = "lulibre-opf-writer.conf"
-M.OLD_DROPIN = "lulibre-opf.conf" -- as `lulibre server-unit` wrote it, before these settings
-M.TIMER, M.TIMER_SERVICE = "lulibre-restart.timer", "lulibre-restart.service"
+--- Legacy OPF drop-in name, recognized when updating existing units.
+M.OLD_DROPIN = "lulibre-opf.conf"
+--- Timer for scheduled content-server restarts.
+M.TIMER = "lulibre-restart.timer"
+--- Service invoked by the restart timer.
+M.TIMER_SERVICE = "lulibre-restart.service"
+--- Directory for system-level units; user units use user_dir().
 M.SYSTEM_DIR = "/etc/systemd/system"
 --- The settings the units follow.
 M.SETTINGS = { server_hook = true, opf_writer = true, server_restart_at = true }
@@ -480,12 +487,17 @@ local function run_system(c)
 end
 
 --- Asks a yes or no question on the line; false unless the answer begins with y.
+-- Waits for input; cancelling the prompt returns false.
+-- @tparam string question prompt text, without the y/N suffix
+-- @treturn boolean
 function M.confirm(question)
   local a = uiman.input { prompt = question .. " (y|N) " }
   return a ~= nil and a:match("^[yY]") ~= nil
 end
 
 --- Makes the plan's changes.
+-- Waits for commands and any confirmation callback. File and command failures
+-- raise an error; changes made before the failure are not rolled back.
 -- @tparam table p the plan
 -- @tparam[opt] function confirm `confirm(question)` -> boolean, asked before a
 -- system unit's changes (sudo) and before restarting the server. Without it,
@@ -537,6 +549,7 @@ end
 
 --- Shows the plan in the pager; with apply, makes it first (asking before
 -- sudo or a restart).
+-- @tparam[opt] boolean apply make changes before showing the plan; may wait
 function M.show(apply)
   local p = M.plan()
   local lines = apply and not (p.server and not p.why and #p.changes == 0) and M.apply(p, M.confirm) or M.describe(p)
@@ -564,6 +577,7 @@ end
 
 --- Called by the Configuration tab after it changes a setting: one the
 -- units follow is applied at once, asking before sudo or a restart.
+-- @tparam string name setting name; other names do nothing
 function M.follow(name)
   if M.SETTINGS[name] then M.show(true) end
 end

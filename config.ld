@@ -2,9 +2,9 @@
 -- from the doc comments in lua/. `make api` writes it to build/api.
 project = "lulibre"
 title = "lulibre: the Lua API"
-description = "The modules a script or init.lua requires, and the part of lulibre that is written in Lua."
+description = "Lua modules and extension points for scripts and init.lua."
 full_description =
-	"Each module's page documents its functions. The [manual](../index.html) explains how to use lulibre, and [Lua API](../api/index.html) explains how scripts run."
+	"Function signatures, return values and waits are documented on each module page. The Manual links include native APIs, commands, settings and events."
 file = {
 	-- what a script requires
 	"lua/expr.lua",
@@ -14,6 +14,7 @@ file = {
 	"lua/sql.lua",
 	"lua/wit.lua",
 	"lua/trust.lua",
+	"lua/units.lua",
 	"lua/net/init.lua",
 	"lua/net/service.lua",
 	"lua/net/services.lua",
@@ -60,9 +61,19 @@ file = {
 	"lua/lulib/_uiman.lua",
 	"lua/lulib/_eval.lua",
 	"lua/lulib/_prelude.lua",
+	"lua/lulib/_expose.lua",
 }
 dir = "build/api"
 format = "markdown"
+-- -D site makes links local when the reference is embedded in the manual.
+-- Standalone builds link to the published manual at every page depth.
+local embedded = site
+site = nil -- consume the custom flag before LDoc validates config keys
+postprocess_html = function(html, module)
+	local root = "https://lulibre.readthedocs.io/en/latest/"
+	if embedded then root = module and "../../" or "../" end
+	return (html:gsub("LULIBRE_MANUAL_ROOT/", root))
+end
 sort = false
 no_space_before_args = true
 

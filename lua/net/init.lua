@@ -1,8 +1,8 @@
---- Online lookups (design 39-43). Each service is a resource with a queue
--- (net.service): a caller asks about one work and waits; the
--- service batches, paces and holds back by its own rules. Every answer is
--- kept. Lookups run only on command (:enrich); contact_email is sent only
--- when set. An answer arriving posts "source_arrived" for the book.
+--- Looks up book metadata through queued services and cached responses.
+-- `net.service` batches and rate-limits requests while callers wait for
+-- individual results. Requests run on explicit enrichment actions; they are
+-- not triggered by browsing. `contact_email` is sent only when configured.
+-- A completed lookup posts `source_arrived` with the book id and service.
 --
 -- @library net
 local bookman = require "bookman"
@@ -153,6 +153,10 @@ end
 -- @treturn integer how many new answers
 function M.enrich_many(ids, o)
   o = o or {}
+  local wit = require "wit"
+  local review = o.review or wit.current()
+  if not wit.context(review) then wit.context(review, require("lulib._propose").settings()) end
+  for _, book in ipairs(ids) do wit.track(book, review) end
   local wanted, of = {}, {} -- per service, its keys, and per key the books
   for _, book in ipairs(ids) do
     for _, k in ipairs(M.keys(book, nil, o)) do
@@ -192,23 +196,40 @@ function M.enrich_many(ids, o)
     end
   end
   if not o.offline then
-    local running = 0
-    local me = taskman.self()
+    local jobs = {}
+    local cleanup <close> = setmetatable({}, { __close = function()
+      for _, job in ipairs(jobs) do if not job.done then taskman.cancel(job.id) end end
+    end })
     for name, keys in pairs(wanted) do
       if not service.services[name].how.covers then
         local left = {}
         for _, key in ipairs(keys) do
           if not (covered[name] and covered[name][key]) then left[#left + 1] = key end
         end
-        running = running + 1
-        taskman.spawn(function()
+        local job = { name = name }
+        jobs[#jobs + 1] = job
+        job.id = taskman.spawn(function()
+          local done <close> = setmetatable({}, { __close = function() job.done = true end })
           service.ask_all(name, left, arrived(name))
-          running = running - 1
-          taskman.wake(me)
+          job.ok = true
         end)
       end
     end
-    while running > 0 do taskman.sleep() end
+    while true do
+      local live, pending = {}, false
+      for _, task in ipairs(taskman.tasks()) do live[task.id] = true end
+      for _, job in ipairs(jobs) do
+        -- Cancellation before a child's first slice cannot run its close
+        -- guard. An absent task is nevertheless a settled operation.
+        if not job.done and not live[job.id] then job.done = true end
+        pending = pending or not job.done
+      end
+      if not pending then break end
+      taskman.sleep(25)
+    end
+    for _, job in ipairs(jobs) do
+      if not job.ok then error("Lookup for " .. job.name .. " ended without completing.") end
+    end
   end
   local n = 0
   for _ in pairs(books) do n = n + 1 end

@@ -1,6 +1,5 @@
---- Reads a title page the way a person does: by the role of each line.
--- titlepage works on the tagged lines the index keeps (text, font size,
--- superscript, rotation).
+--- Classifies title-page lines using layout and typography.
+-- Input lines use the index's text, font size, superscript and rotation tags.
 --
 -- - `subject`: the arXiv class in the margin stamp, or else the MSC footnote
 -- - `title`: the largest-font lines above the authors. `title_math` is the

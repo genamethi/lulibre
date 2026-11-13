@@ -1,6 +1,7 @@
---- Rewrites: a function from a field's value to a value, proposed under its
--- name in the current review, and written like any other proposal. Each is
--- a table here plus a function, and `run` is the one loop.
+--- Generates review contributions by transforming existing field values.
+-- A rewrite definition names a field and a value function. `run` applies the
+-- definition to selected books and contributes the results to a review;
+-- writing follows the same workflow as other proposals.
 --
 --     local rewrites = require "lulib._rewrites"
 --     rewrites.list.shout = { field = "title", value = function(title) return title:upper() end }
@@ -91,6 +92,7 @@ M.list = {
 -- @tparam {integer,...} ids
 -- @tparam[opt] table o passed to the value function
 function M.run(name, ids, o)
+  local review = wit.current()
   local rw, n = M.list[name], 0
   o = o or {}
   for _, book in ipairs(ids) do
@@ -99,7 +101,7 @@ function M.run(name, ids, o)
     if value ~= "" then
       local to = rw.value(value, book, o)
       if to and to ~= value then
-        wit.add(book, { field = field, value = to, source = name })
+        wit.add(book, { field = field, value = to, source = name }, review)
         n = n + 1
       end
     end

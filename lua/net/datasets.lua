@@ -1,5 +1,4 @@
---- Datasets on this machine (lulib._datasets) as services that answer without
--- asking anybody: arXiv's snapshot, Open Library's dumps, zbMATH's table of links. A
+--- Provides metadata services backed by local datasets (`lulib._datasets`): arXiv's snapshot, Open Library's dumps, zbMATH's table of links. A
 -- service with `covers` is asked first (net.enrich_many), and the service it covers
 -- isn't asked about what it has. What's found is kept like any answer. A file is
 -- read by grep, through gzip when it's packed, for all the works wanted at once: the

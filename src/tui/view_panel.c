@@ -10,6 +10,8 @@ struct prow {
   char **cells;
   int ncells;
   sqlite3_int64 id;
+  char *key;
+  long long revision;
   int style;
 };
 
@@ -59,6 +61,7 @@ static void free_rows(struct panel *p) {
   for (int i = 0; i < p->nrows; i++) {
     for (int c = 0; c < p->rows[i].ncells; c++) free(p->rows[i].cells[c]);
     free(p->rows[i].cells);
+    free(p->rows[i].key);
   }
   p->nrows = 0;
 }
@@ -317,7 +320,43 @@ static struct prow *new_row(struct panel *p) {
     p->rows = xrealloc(p->rows, (size_t)p->cap * sizeof *p->rows);
   }
   tui_dirty(p->t);
-  return &p->rows[p->nrows++];
+  struct prow *r = &p->rows[p->nrows++];
+  memset(r, 0, sizeof *r);
+  return r;
+}
+
+void panel_row_identity(struct panel *p, int row, const char *key, long long revision) {
+  if (row < 0 || row >= p->nrows) return;
+  free(p->rows[row].key);
+  p->rows[row].key = key ? xstrdup(key) : NULL;
+  p->rows[row].revision = revision;
+}
+
+const char *panel_row_key(const struct panel *p, int row, long long *revision) {
+  if (revision) *revision = row >= 0 && row < p->nrows ? p->rows[row].revision : 0;
+  return row >= 0 && row < p->nrows ? p->rows[row].key : NULL;
+}
+
+struct panel_position panel_position(const struct panel *p) {
+  const char *key = panel_row_key(p, p->cur, NULL);
+  return (struct panel_position){key ? xstrdup(key) : NULL, p->cur, p->cur - p->top};
+}
+
+void panel_restore(struct panel *p, struct panel_position *position) {
+  int row = position->row;
+  if (position->key) {
+    for (int i = 0; i < p->nrows; i++) {
+      if (p->rows[i].key && !strcmp(p->rows[i].key, position->key)) {
+        row = i;
+        break;
+      }
+    }
+  }
+  panel_set_cursor(p, row);
+  p->top = p->cur - position->offset;
+  if (p->top < 0) p->top = 0;
+  free(position->key);
+  position->key = NULL;
 }
 
 static void fill_row(struct prow *r, int ncells, const char *const *cells, sqlite3_int64 id, int style) {

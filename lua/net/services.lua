@@ -1,13 +1,11 @@
---- The packaged services: Crossref (by DOI, and by title), zbMATH (by DOI or
--- arXiv number), OpenAlex (by DOI), Open Library (by ISBN), arXiv (by arXiv
--- number). Each pace is well within what the service asks
--- of callers who do not identify themselves:
+--- Defines packaged metadata services and their request intervals.
+-- Crossref supports DOI and title lookups; zbMATH supports DOI and arXiv
+-- identifiers; OpenAlex uses DOI, Open Library ISBN and arXiv its own ids.
 --
--- - arXiv: "no more than one request every three seconds", "a single
---   connection at a time" (https://info.arxiv.org/help/api/tou.html)
--- - Crossref: public pool, "Back off if the response times start to increase"
--- - Open Library: "1 request per second" unidentified
--- - zbMATH Open and OpenAlex: paced as 0.2 did, no faster than Crossref
+-- Default request intervals are 1 second for Crossref DOI and OpenAlex,
+-- 2 seconds for Crossref title, zbMATH and Open Library, and 5 seconds for
+-- arXiv batches of up to 40 ids. Each service uses one connection at a time.
+-- Rate-limit responses pause its queue rather than triggering retries.
 --
 -- @submodule net
 local service = require "net.service"

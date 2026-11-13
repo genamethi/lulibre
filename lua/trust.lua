@@ -1,5 +1,4 @@
---- A parse's track record, derived from the journal and never accumulated
--- (design 20, 21).
+--- A parse's track record, derived from the journal and never accumulated.
 --
 -- Each review decision (a journal row with a proposal) scores the field's
 -- value as the record stands now against the value as proposed, by

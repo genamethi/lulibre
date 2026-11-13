@@ -84,7 +84,7 @@ and `lulib.build.commit`, and a crash log names both.
 | | |
 |---|---|
 | `make unit` | `test/unit.c` (the C core) and `test/core.c` (the runtime: settings, events, the registry) |
-| `make check` | the unit tests, `test/lint.sh` (rules the sources can be searched for: no `strerror`), `test/runtime.sh` (settings, init.lua, where modules are found, the sync folder read), `test/net.sh` (online lookups with canned answers, no network), `test/curl.sh` (the curl module against a server of its own in a private network namespace), `test/first.sh` (the questions asked on a terminal when no library is set, with a calibre-server of its own in private process and network namespaces), `test/setup.sh` (setup/install.sh under a temporary prefix, the settings it writes, and the setup screen in a private tmux server) and `test/places.sh` (where a screen's views go, the pager and the picker above the windows, and a tab screen's tab, in a private tmux server) |
+| `make check` | the unit tests, `test/lint.sh` (rules the sources can be searched for: no `strerror`), `test/runtime.sh` (settings, init.lua, where modules are found, the sync folder read), `test/net.sh` (online lookups with canned answers, no network), `test/reviews.sh` (shared accepted choices, preserved candidate ids, delayed writes, migration and child cancellation, using throwaway databases and a mock store), `test/curl.sh` (the curl module against a server of its own in a private network namespace), `test/first.sh` (the questions asked on a terminal when no library is set, with a calibre-server of its own in private process and network namespaces), `test/setup.sh` (setup/install.sh under a temporary prefix, the settings it writes, and the setup screen in a private tmux server) and `test/places.sh` (where a screen's views go, the pager and the picker above the windows, and a tab screen's tab, in a private tmux server) |
 | `make e2e` | every end-to-end test: those six, `test/write.sh` (the write path against throwaway libraries, straight to the folder and through a content server) `test/tasks.py` (tasks that never wait, in the interface on a pseudo-terminal: reported, cancelled, and quitting past one) and `test/screens.py` (`uiman.list`, `uiman.form`, review, a key bound to a function, a pick cancelled late, `:source sync` reading the folder again, on a pseudo-terminal) |
 
 Previously the end-to-end tests drove the 0.2 Lua runtime. Now they are
@@ -144,50 +144,84 @@ and the reason goes to its log and its status file. With
 
 ## The API reference
 
-The modules' doc comments are written for LDoc (`config.ld`), which builds
-the API reference from them. `make api` writes the reference to
-`build/api`. Install LDoc with `luarocks --local install ldoc`, or use
-`make api LDOC='lua path/to/ldoc.lua'`.
+The supported toolchain is Lua 5.4, LDoc 1.5.0-1 and markdown 0.32-2.
+Documentation Lua is independent of the application's Lua ABI. Install Lua 5.4,
+its headers and LuaRocks, then run:
 
-- A module's opening comment starts with `---`, says what the module does,
-  and ends with its name (`@library expr`; a file that adds to another
-  module's, `@submodule net`). LDoc takes the first sentence as the
-  module's summary, so end it before any list.
-- `config.ld` lists the modules: those a script requires, then lulibre's
-  own (the packaged grammar and commands, `lulib._name`). The modules
-  written in C are documented in `docs/api.md`. `tools/ldoc/ldoc.ltp`, a
-  copy of LDoc's page template, adds the "Manual" links back to the
-  guides. Those links work in the site, where the reference is in
-  `reference/`, but not in `build/api`.
-- Each function a module exports has a `---` comment with `@tparam` and
-  `@treturn`. `[opt]` marks optional arguments, and `[1]`/`[2]` alternative
-  returns.
-- A setting or list a module exports (`M.SHOWN`, `M.STOP`) gets its own
-  `---` line.
-- Every module in `lua/` is listed in `config.ld`. Add a new one there.
-- A `--` inside a doc comment (such as `--only` written in the text) makes
-  LDoc drop the item without a warning. Write it another way.
+    make doc-tools     # explicit installation into build/docs-tools
+    make api           # generate and validate build/api/index.html
+    make doc-test      # discovery and link regression tests; no rocks/network needed
+
+`api` never installs packages. It asks LuaRocks for its Lua, C and executable
+paths before looking for LDoc, and applies those paths only to the subprocess.
+Existing Lua paths and interpreter defaults remain available. Missing tools,
+path errors, LDoc warnings, renderer fallback and incomplete coverage fail the
+build. `make check` includes the documentation regression tests.
+Generation uses a fresh temporary directory and validates it before publishing,
+so a failed or empty invocation cannot pass against output from an older build.
+
+| Override | Default and use |
+|---|---|
+| `LUAROCKS` | `luarocks`; an executable name or path, including spaces |
+| `DOC_LUA_VERSION` | `5.4`; selects the documentation rocks paths and installer interpreter |
+| `DOC_ROCKS_TREE` | absolute `build/docs-tools` under this checkout; empty uses LuaRocks' configured trees |
+| `LDOC` | `ldoc`; an executable path or quoted command, e.g. `LDOC='lua5.4 /path/to/ldoc.lua'` |
+| `DOC_PYTHON` | `python3`; Python 3.11 or later, for launch and validation tools |
+| `API_DIR` | `build/api`; generated reference directory |
+| `API_SITE` | `0`; `1` makes manual links relative for embedding at `docs/reference` |
+
+A working explicit `LDOC` command can run without LuaRocks. When LuaRocks is
+available, its selected version/tree must be valid even with an override.
+The override's executable selects its own interpreter; `DOC_LUA_VERSION` does
+not change a wrapper's shebang. Use matching paths, or supply a standalone
+command with `LUAROCKS` set to an unavailable name to omit rocks setup. No
+shell configuration or LuaRocks user configuration is edited. Some older
+Markdown rocks do not load on Lua 5.5; the supported toolchain avoids that
+combination and checks that markup renders.
+
+Every file under `lua/` is listed in `config.ld`, including internal helpers.
+The [API inventory](api-coverage.md) describes visibility and native API
+coverage. A module's opening comment starts with `---` and names the module
+with `@library` (or `@submodule` for files sharing a module page). Each exported
+function needs its own comment; a comment covering two functions documents
+only the first. State parameters, returns, errors, waits, cancellation and
+resource ownership where applicable. Optional parameters use `[opt]`; alternate
+returns use `[1]` and `[2]`. Document exported settings and tables too.
+
+Write contracts that stand alone. Internal planning references do not belong
+in API prose. A literal double hyphen in a comment can confuse LDoc's parser;
+check the rendered entry after editing a command example.
+
+`tools/docs/check.py` checks all source entries and exported function anchors,
+native registrations, settings, commands and events. The checks establish
+coverage and navigation, not the correctness of every contract. Native APIs
+are maintained in `docs/api.md`; LDoc's Manual menu links to their sections.
+Standalone builds link to the published manual; embedded builds use local
+links from both the index and module pages.
 
 ## The documentation site
 
-`docs/` is also a site, built with [Zensical](https://zensical.org)
-(`zensical.toml`) on Read the Docs (`.readthedocs.yaml`, which pins
-Zensical's version). To see the site before pushing:
+The site uses [Zensical](https://zensical.org), pinned in `.readthedocs.yaml`.
+Use a virtual environment so documentation packages stay separate from system
+Python:
 
-    pip install zensical==0.0.71
-    ldoc -d docs/reference .   # the API reference, which the site links to
-    zensical serve          # http://localhost:8000; zensical build --strict writes site/
+    python3 -m venv build/docs-venv
+    build/docs-venv/bin/pip install zensical==0.0.71
+    make doc-tools
+    make api API_DIR=docs/reference API_SITE=1
+    build/docs-venv/bin/zensical build --strict
+    python3 tools/docs/check.py --site site
+    build/docs-venv/bin/zensical serve   # preview on http://localhost:8000
 
-Read the Docs does the same (`.readthedocs.yaml`): it installs LDoc from
-luarocks, writes the reference into `docs/reference` (not kept in git; `docs/api` would clash with the page `api.md`), then
-runs Zensical. The other configuration,
-`tools/readthedocs-ldoc/.readthedocs.yaml`, builds a site of LDoc's
-reference alone. The project's "path for .readthedocs.yaml" setting on Read
-the Docs chooses between them.
+Read the Docs runs the same generation and validation steps. The alternate
+configuration at `tools/readthedocs-ldoc/.readthedocs.yaml` publishes LDoc alone.
+Choose the configuration in the project's Read the Docs settings. Generated
+`docs/reference` and `site` files are not committed.
 
-Add a new page to `nav` in `zensical.toml`. Links between pages are
-relative (`[Keys](keys.md)`). A link to a file outside `docs/` (the README,
-the changelog) uses the file's address on GitHub.
+Add guide pages to `nav` in `zensical.toml`. Guide links use relative Markdown
+paths, such as `[Keys](keys.md)`. Links into LDoc use `reference/library/NAME.html`
+and must be checked after building the full site. Installed `:help` reads the
+Markdown guides; it does not install or render the generated LDoc reference.
 
 ## Crashes
 

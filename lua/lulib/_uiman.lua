@@ -8,7 +8,7 @@
 --       title = "review", screen = "review", columns = { "Field", "Record", "Proposed" }, follow = true,
 --       items = function() return entries(books) end,
 --       row = function(e) return { e.field, e.now, e.value, id = e.book } end,
---       actions = { accept = function(e) return wit.accept(e.id) end },
+--       actions = { accept = function(e) return require("wit").accept(e.candidate_id) end },
 --       refresh = { "records_changed" },
 --     }
 --
@@ -105,48 +105,105 @@ end
 -- refresh: event kinds that read the items again, as a list, or
 -- `{ [kind] = function(ev) }` to run first. Without the interface
 -- (lulibre run), the rows are printed, their cells two spaces apart.
+-- @tparam[opt] function o.key stable unique string key for an item
+-- @tparam[opt] function o.revision semantic content stamp in addition to cells
+-- Evidence reads run separately; changed displayed content invalidates queued
+-- actions. Selection and viewport are preserved on the UI thread at delivery.
 function M.list(o)
-  local items = get("read")(o.items)
+  local items, bykey, versions = {}, {}, {}
+  local sequence = 0
   local function rows()
-    local out = {}
+    local out, nextkeys, nextversions, occurrences = {}, {}, {}, {}
     for i, item in ipairs(items) do
-      out[i] = o.row and o.row(item) or type(item) == "table" and item or { tostring(item) }
+      local source = o.row and o.row(item) or type(item) == "table" and item or { tostring(item) }
+      local row = {}
+      for k, v in pairs(source) do row[k] = v end
+      local key = o.key and o.key(item) or row.key or type(item) == "table" and item.key
+      if not key then
+        if type(item) ~= "table" then
+          local value = tostring(item)
+          occurrences[value] = (occurrences[value] or 0) + 1
+          key = "value:" .. #value .. ":" .. value .. ":" .. occurrences[value]
+        else key = "row:" .. i end
+      end
+      assert(type(key) == "string" and not key:find("%z"), "a list item key must be a string without zero bytes")
+      assert(not nextkeys[key], "duplicate list item key: " .. key)
+      -- Display changes invalidate an action; callers also describe semantic
+      -- changes that aren't visible in a cell (for example a proposal's span).
+      local parts = {}
+      local function part(v)
+        local value = tostring(v)
+        parts[#parts + 1] = #value .. ":" .. value
+      end
+      for _, cell in ipairs(row) do part(cell) end
+      part(row.style) part(row.id)
+      if o.revision then part(o.revision(item)) end
+      local content = table.concat(parts, "|")
+      local previous = versions[key]
+      if not previous or previous.content ~= content then
+        sequence = sequence + 1
+        previous = { content = content, revision = sequence }
+      end
+      row.key, row.revision = key, previous.revision
+      nextversions[key] = previous
+      nextkeys[key] = { item = item, row = i, revision = row.revision }
+      out[i] = row
     end
+    bykey, versions = nextkeys, nextversions
     return out
   end
+  items = get("read")(o.items)
+  local initial = rows()
   if lulib.headless then
-    for _, r in ipairs(rows()) do print(table.concat(r, "  ")) end
+    for _, r in ipairs(initial) do print(table.concat(r, "  ")) end
     return
   end
-  local spec = { rows = rows() }
+  local spec = { rows = initial }
   for _, k in ipairs(passed) do spec[k] = o[k] end
   local title = spec.title
   if type(title) == "function" then spec.title = title() end
-  if not spec.columns then -- untitled, as many as the widest row has cells: a panel draws its rows in columns
+  if not spec.columns then
     local n = 1
-    for _, r in ipairs(spec.rows) do n = math.max(n, #r) end
+    for _, r in ipairs(initial) do n = math.max(n, #r) end
     spec.columns = {}
     for c = 1, n do spec.columns[c] = "" end
   end
   if o.band then spec.moves = true end
   local p <close> = uiman.panel(spec)
   if not p then return end
-  -- a view of the screen that says more of the item under the cursor
   local band <close> = o.band and uiman.panel {
     title = o.band.title or "", screen = o.screen, view = o.band.view, focus = false,
-    columns = o.band.columns or { { "", 12 }, { "", 0 } },
-    rows = items[1] ~= nil and o.band.rows(items[1], 1) or {},
+    columns = o.band.columns or { { "", 12 }, { "", 0 } }, rows = {},
   } or nil
-  local function about(i)
-    if band and items[i] ~= nil then
-      local ok, r = pcall(o.band.rows, items[i], i)
-      band:rows(ok and r or { { "", tostring(r), style = "error" } })
-    end
-  end
+  local wanted, worker
   local ids = {}
-  local _ <close> = setmetatable({}, { __close = function() for _, id in ipairs(ids) do evman.rm(id) end end })
+  local _ <close> = setmetatable({}, { __close = function()
+    for _, id in ipairs(ids) do evman.rm(id) end
+    if worker then taskman.cancel(worker) end
+  end })
+  local function about(entry, key)
+    if not band or not entry then return end
+    if wanted and wanted.key == key and wanted.revision == entry.revision then return end
+    wanted = { item = entry.item, row = entry.row, key = key, revision = entry.revision }
+    if worker then return end
+    -- One reader per view. Navigation replaces its requested destination;
+    -- it does not start a native extraction job for every intervening row.
+    worker = taskman.spawn(function()
+      while wanted do
+        local request = wanted
+        local ok, result = pcall(o.band.rows, request.item, request.row)
+        if wanted == request then
+          p:detail(request.key, request.revision, ok and result or { { "", tostring(result), style = "error" } })
+          break
+        end
+      end
+      worker = nil
+    end)
+  end
+  local function publish(display)
+    p:update { rows = display, title = type(title) == "function" and title() or title, detail = band }
+  end
   for k, v in pairs(o.refresh or {}) do
-    -- a kind in the list, or a kind and its function
     local kind, fn = k, v
     if type(k) == "number" then kind, fn = v, nil end
     ids[#ids + 1] = evman.add(kind, function(ev)
@@ -154,17 +211,30 @@ function M.list(o)
       p:send("<Refresh>")
     end)
   end
+  publish(initial)
   while true do
-    local action, i, value = p:wait()
+    local action, i, value, displayed = p:wait()
     if not action then break end
-    if action ~= "<Move>" then
+    local entry = displayed and displayed.key and bykey[displayed.key]
+    local current = entry and entry.revision == displayed.revision
+    if action == "<Move>" or action == "<Update>" then
+      if current then about(entry, displayed.key) end
+    else
       local fn = (o.actions or {})[action]
-      if fn and items[i] ~= nil then get("act")(fn, items[i], i, value) end
+      if fn then
+        -- A background task may have replaced proposals before its refresh
+        -- notification reaches this waiter. Resolve against authoritative
+        -- items now, so a reused proposal id cannot redirect the action.
+        items = get("read")(o.items)
+        rows()
+        entry = displayed and displayed.key and bykey[displayed.key]
+        current = entry and entry.revision == displayed.revision
+        if current then get("act")(fn, entry.item, entry.row, value)
+        else uiman.notify("The displayed row changed. Choose the row again before acting.", "warn") end
+      end
       items = get("read")(o.items)
-      p:rows(rows())
-      if type(title) == "function" then p:title(title()) end
+      publish(rows())
     end
-    about(i or p:cursor() or 1)
   end
 end
 
@@ -308,7 +378,7 @@ function M.form(o)
     for _, f in ipairs(list) do
       local name, label = f, f
       if type(f) == "table" then name, label = f[1], f[2] or f[1] end
-      out[#out + 1] = { name = name, label = label, value = rec[name], record = rec }
+      out[#out + 1] = { key = name, name = name, label = label, value = rec[name], record = rec }
     end
     return out
   end

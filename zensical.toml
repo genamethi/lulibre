@@ -12,7 +12,9 @@ nav = [
   { "Filters" = "filters.md" },
   { "Keys and commands" = "keys.md" },
   { "Configuration" = "configuration.md" },
+  { "Using tmux" = "tmux.md" },
   { "Lua API" = "api.md" },
+  { "API coverage and stability" = "api-coverage.md" },
   { "API Reference (via LDoc)" = "reference/index.html" },
   { "Development" = "development.md" },
 ]

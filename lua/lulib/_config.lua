@@ -17,6 +17,7 @@ local M = {}
 local own, get = require "lulib._expose" (M) -- internal functions (expose_modules)
 local options = require "lulib._options"
 
+--- Configuration screen registration, including actions, hints and placement.
 M.screen = {
   title = "Configuration",
   tab = true,

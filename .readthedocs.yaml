@@ -9,16 +9,19 @@ build:
   tools:
     python: latest
   apt_packages:
-    - luarocks # with the Lua it uses, which LDoc runs on
+    - luarocks
+    - lua5.4
+    - liblua5.4-dev
   jobs:
     install:
       # pinned: Zensical is before 1.0; the version the site was last built with
       - pip install zensical==0.0.71
-      - luarocks --local install ldoc
+      - DOC_VERSION=5.4 DOC_TREE="$PWD/build/docs-tools" python3 tools/docs/tool.py --install
     build:
       html:
-        - ~/.luarocks/bin/ldoc -d docs/reference .
+        - DOC_VERSION=5.4 DOC_TREE="$PWD/build/docs-tools" DOC_OUTPUT=docs/reference DOC_SITE=1 python3 tools/docs/build.py
         - zensical build --strict
+        - python3 tools/docs/check.py --site site
     post_build:
       - mkdir -p $READTHEDOCS_OUTPUT/html/
       - cp --recursive site/* $READTHEDOCS_OUTPUT/html/

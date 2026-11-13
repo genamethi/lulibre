@@ -1,9 +1,7 @@
---- A service as a resource (design 41): its queue, its pace, its batch
--- size, and its hold when the service says it is asked too much. A caller
--- asks about one work and waits; one task per service asks the service,
--- for as many waiting works as a request takes, no sooner than the pace
--- allows. Every answer is kept (design 43), for every library, in the
--- file path.netdb.
+--- Queues, batches and rate-limits metadata requests per service.
+-- Callers wait for individual results. One task per service sends batches
+-- at the configured interval. Rate-limit responses pause subsequent requests.
+-- Valid answers are cached across libraries in `path.netdb`.
 --
 -- @submodule net
 local sql = require "sql"
@@ -67,6 +65,11 @@ local function keep(name, key, answer)
   run("INSERT OR REPLACE INTO answers(service, key, answer, ts) VALUES (?, ?, ?, ?)", name, key, answer or "", now())
 end
 
+--- Stores a service response in the shared cache without making a request.
+-- @function keep
+-- @tparam string name registered service name
+-- @tparam string key lookup key
+-- @tparam[opt] string answer response text; nil records a temporary negative result
 M.keep = keep
 
 local serve
@@ -79,7 +82,7 @@ local function start(s)
 end
 
 -- The service's task: asks for what waits, at its pace, in batches. It
--- takes the contact address once, as it starts (design 3). However it
+-- takes the contact address once, as it starts. However it
 -- ends, a work queued as it ended is not left without a task.
 -- The answer for a key, and the tasks waiting for it woken.
 local function answer(s, key, a)

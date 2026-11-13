@@ -1,9 +1,7 @@
---- What was worked out from a file, kept so that it is not worked out again
--- while the file is as it was read: what a grammar found, the file's
--- identifiers, how much of a value is on its pages. Keyed by the file, the
--- step and what the step was asked; good for one stamp, the time the index
--- read the file. They are in the file path.witdb, table `kept`, and
--- can go at any time: they are worked out again.
+--- Caches grammar parses, identifiers and page-coverage counts per file.
+-- Entries are keyed by file id, operation and operation arguments. A cache
+-- entry is valid only for the file's indexing timestamp. The `kept` table
+-- lives in `path.witdb`; deleting cached entries causes recomputation.
 --
 --     local k <close> = kept.open(file.id, file.indexed)
 --     local v = k:get("ids", "")

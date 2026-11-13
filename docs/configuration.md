@@ -24,7 +24,7 @@ script, replaces the command line's value.
 
 A name no setting has, given with `-o` or in the saved state, is held
 while init.lua starts, for a setting a script makes (`setman.create`,
-[the API](api.md)); one nothing made is said, and lulibre goes on.
+[the API](api.md)); an unknown name is reported after startup.
 
 `~/.config/lulibre/init.lua` is plain Lua, so you can keep your settings in any
 file, or in several ([below](#keeping-settings-elsewhere)). The standard layout,
@@ -147,6 +147,22 @@ for the run, or is kept with `persistent` true; `w` and `a` write to
 options.lua, as above. The Set column says `options.lua` for a value that
 file gives, and `set` for one that nothing will keep.
 
+### Proposal scoring and normalization
+
+| Setting | Default | Effect |
+|---|---|---|
+| `check_title_k`, `check_title_base` | `1`, `0.25` | page-coverage title score: `min(1, k * found / words + base)`; common stop words do not count |
+| `score_own_id`, `score_other_id` | `0.7`, `0.3` | scores for an identifier belonging to the file, or only mentioned in it, when no matching online record is available |
+| `never_titles` | empty | comma-separated words or phrases that reject a title |
+| `good_titles` | empty | comma-separated exact titles to allow despite junk checks; comparison ignores case and surrounding spaces |
+| `one_word_titles` | `check` | `check`: apply word checks; `ok`: allow single-word titles; `junk`: reject them |
+| `never_authors` | empty | comma-separated words or phrases that cannot be author names |
+| `title_case` | `caps` | propose title case for titles in capitals; `never` preserves case |
+| `math_notation` | `unicode` | render recognized mathematics in proposed titles as Unicode; `off` leaves notation unchanged |
+
+These settings affect proposal generation and ranking. They do not write library
+values until proposals are accepted and written in review.
+
 ## Colours
 
 ```lua
@@ -246,9 +262,18 @@ and each file has a `path.*` setting (above) that puts it elsewhere.
 
 - **tmux.** The mouse needs `set -g mouse on`. Copies go through
   `tmux load-buffer -w`, so they land in a tmux paste buffer and, unless
-  `set-clipboard` is `off`, in the terminal's clipboard. Page images are
-  drawn with block characters, since tmux does not pass graphics through.
+  `set-clipboard` is `off`, in the terminal's clipboard. Page images use real pixels when tmux and
+  notcurses support them, with
+  block characters as a fallback. See [Using tmux](tmux.md) for image-enabled
+  builds and terminal-response parsing.
 - **A terminal with the kitty graphics protocol** (ghostty, kitty), outside
   tmux: `blitter = "auto"` asks notcurses for real pixels. This is not
   tested yet; if it misbehaves, set `blitter = "sextant"`.
 - **Over ssh**, outside tmux, copies use OSC 52, which the terminal must allow.
+
+### Changed review values
+
+`review_changed` is `keep` by default: reopening a review flags changed live
+values or shared accepted choices. Set it to `drop` to remove stale contributions,
+or `rerun` to regenerate affected fields using the review's captured choices.
+Both operations are also available as review actions (`c` and `C` by default).

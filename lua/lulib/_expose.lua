@@ -1,6 +1,7 @@
---- The internal functions of a packaged module, in its table or not as
--- the setting expose_modules says, asked each time (so the setting may be
--- changed from the command line, options.lua or :set alike).
+--- Controls access to a packaged module's internal functions.
+-- This helper is for packaged modules; scripts should use the extension
+-- points described in the Lua API guide. The `expose_modules` setting is
+-- read on each lookup, including changes made with `:set`.
 --
 --     local own, get = require "lulib._expose" (M)
 --     function own.once(book) ... end      -- internal
@@ -12,6 +13,12 @@
 -- the module calls its own whatever M holds.
 --
 -- @library lulib._expose
+
+--- Installs conditional lookups on a module table.
+-- @function expose
+-- @tparam table M module table; its metatable is replaced
+-- @treturn table internal functions, populated by the caller
+-- @treturn function `get(name)`: the override when exposed, else the internal function
 return function(M)
   local own = {}
   setmetatable(M, { __index = function(_, k) if setman.get("expose_modules") then return own[k] end end })
