@@ -2,43 +2,44 @@
 
 Rules for working on lulibre, and facts about calibre measured for it.
 
-## A library is the motivation, not the work
+## Examples draw from a live library are only examples.
 
-A calibre library's problems show what the program cannot do yet: a title
-it cannot write, a value it cannot check, a step that takes a person too
-long. That is what gets built. Organizing someone's library is not the
-work: do not run cleanups on it, report its state item by item, or list
-its chores as tasks. Say what a library showed only as far as it explains
-the feature.
+It's helpful that the developer has a real library to test things on. However,
+what this doesn't mean is that we leak information about the content of that
+library into the repo or the commit messages. Individual obstacles a dev may
+experience as a user may or may not be worth even mentioning in a session.
+In short, the main work for you, unless explicitly specified, is to develop the
+app. Not help with the user's library. This isn't a prohibition, just
+general scope.
 
 ## Every setup is supported
 
-lulibre works beside calibre's desktop program as fully as beside its
-content server. A design that holds only because nothing else writes the
-library (or because the program is never open) is wrong. Before a feature
-is done, ask what it does with the program running, with the server only,
-with neither, and with the program running its own server; and whether it
-touches anything the program also writes (metadata.db, the opf files, the
-book folders, covers). What could compete with the program is watched while
-it happens, not assumed away.
+Calibre has a few different ways of the user interacting. Context server, CLI,
+GUI, through config files, etc. We want to support anyone who uses Calibre.
+Ultimately, we want to support anyone who wants their ebook metadata organized.
+But playing nice with calibre is important.
+
+## Calibre's policy is usually ours
+
+For instance, a user is never supposed to manually edit their library folder.
+If we're calling manual operations on a library, then we want to put that down
+as a TODO or FIXME. Make sure to alert the dev.
 
 ## Branches and versions
 
 - Work for the next version is done on one branch in a separate worktree,
   a commit per change, and reaches `main` by a `--no-ff` merge through the
-  gate below. How changes move between `main`, `alpha`, `beta` and
-  `experimental` is not decided yet.
-- A checkout someone runs lulibre from is not touched by branch work: a
-  binary run from a source tree reads its Lua files from that tree as it
-  needs them, so checking out or merging there breaks the program while it
-  runs. Branch work happens in a separate worktree; the other checkout
-  changes only by a merge, gated on no lulibre running from that tree (an
-  installed lulibre reads its Lua files from where `make install` put them,
-  so it doesn't count) and the tree being clean. Run in that tree:
-  `if pgrep -x lulibre | xargs -r -I{} readlink /proc/{}/exe | grep -q "^$PWD/"; then ...; elif [ -n "$(git status --short)" ]; then ...; else git merge --no-ff ... && make; fi`.
-  A check that only prints is no check.
-- Run `make check` and `make e2e` and read the results before the merge,
-  not in the same pipeline as it.
+  gate below. What I generally prefer is working on the -dev branch unless
+  (a) Working on a specific feature, fix, or change. Create a branch, then
+  merge.
+  (b) Work towards a specific build, version or alpha is the emphasis of a
+  session. For instance, I may say I want to prepare 0.5.3 alpha for beta.
+  For this I'd recommend two branches "0.5.3" and "beta-wip". Then
+  spin off feature branches and merge into the beta-wip branch until we get to
+  a beta standing, then update the version string to 0.5.3-beta in the source,
+  then merge into 0.5.3. 
+  (c) There may be other cases.
+
 - The version is written in `src/version.h` and nowhere else.
 - `make` numbers the builds of a version, each version as written in full
   counting from 001 (docs/development.md, Builds); `lulibre -V` shows it.
@@ -62,15 +63,6 @@ on a branch:
 5. After the merge and `make`: an annotated tag,
    `git tag -a v0.2.0-alpha.0 -m "lulibre 0.2.0-alpha.0"`. Releases and
    pre-releases are tagged; builds are not.
-
-## What counts as a bug
-
-- Behaviour that surprises the person using it, including a limitation
-  chosen on purpose. When choosing the more restrictive of two behaviours,
-  say so at the time and ask.
-- A claim narrower than it sounds. Say what was verified and how ("tested
-  with synthetic mouse events in tmux, not with a pointer in a terminal" is
-  a result; "mouse works" is not).
 
 ## What the person reading sees
 
