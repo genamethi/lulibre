@@ -6,6 +6,9 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Restored Lua API coverage for systemd integration, module exposure, iterator operations and case conversion. Added a native API inventory, panel method contracts and missing setting descriptions.
+- Made API builds discover tools through recipe-local LuaRocks paths, with an explicit isolated documentation toolchain and preserved LDoc overrides. Builds now fail on warnings, unrendered Markdown, missing API entries and broken local links; the documentation site runs the same checks.
+
 - Changed reviews to share one accepted choice per book and field while retaining each review's contributions and provenance. Manual edits in review create shared pending candidates; edits elsewhere affect the live record.
 - Added confirmed writes, selecting and writing this review's suggestions, changed-value indicators, and dropping or regenerating stale contributions using saved generation choices.
 - Fixed pending choices and newly generated contributions being removed by completion of an older write. Captured review destinations survive switching views; cancelled enrichment children settle their parent.

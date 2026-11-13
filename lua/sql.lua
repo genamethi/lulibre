@@ -4,6 +4,7 @@
 --     local sql = require "sql"
 --     local db = sql.open(setman.get("path.witdb"))
 --     for _, r in ipairs(sql.run(db, "SELECT field, value FROM wits WHERE book = ?", 12)) do ... end
+--     db:close()
 --
 -- The connection is lsqlite3's: everything else it does (`db:exec`,
 -- `db:nrows`, `db:close`) is there as lsqlite3 has it.

@@ -15,6 +15,7 @@ local wit = require "wit"
 
 local M = {}
 
+--- Fields proposed from a duplicate record to the retained book.
 M.FIELDS = { "title", "authors", "tags", "series", "publisher", "pubdate", "languages" }
 
 --- How much a record says about its book.
@@ -136,6 +137,10 @@ local function human(bytes)
   if bytes >= 2 ^ 20 then return ("%.1f MB"):format(bytes / 2 ^ 20) end
   return ("%.0f kB"):format(bytes / 1024)
 end
+--- Formats a byte count as kB, MB or GB.
+-- @function human
+-- @tparam number bytes byte count
+-- @treturn string
 M.human = human
 
 --- Opens the screen on the groups (:dupes's), and returns when it closes.

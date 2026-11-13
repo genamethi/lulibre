@@ -117,16 +117,18 @@ function Iter:find(f)
   end
 end
 
---- Whether f is true of any item; of every item.
+--- Returns whether f is true for any item; consumes items through the match.
 function Iter:any(f)
   return self:find(f) ~= nil
 end
 
+--- Returns whether f is true for every item; stops at the first failure.
+-- An empty sequence returns true.
 function Iter:all(f)
   return self:find(function(...) return not f(...) end) == nil
 end
 
---- The first n items; all but the first n.
+--- Yields at most the first n items.
 function Iter:take(n)
   local i = 0
   return over(function()
@@ -135,6 +137,7 @@ function Iter:take(n)
   end)
 end
 
+--- Consumes the first n items and returns the remaining iterator.
 function Iter:skip(n)
   for _ = 1, n do
     if not take(self) then break end

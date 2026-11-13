@@ -8,7 +8,7 @@ headings with a match. A heading stays as you left it the next time; `:help plai
 shows every one open. Every key runs a command, and `:` runs a command by
 name.
 
-`:help TOPIC` opens these guides where they speak of TOPIC: a heading
+`:help TOPIC` opens the installed Markdown guides at a matching topic: a heading
 (`:help filters`, `:help the leader key`), a command (`:help :enrich`, or
 `:help enrich`), a setting (`:help 'ocr'`), a key (`:help gh`), a Lua
 function (`:help uiman.list`); Tab completes it. With nothing headed so,

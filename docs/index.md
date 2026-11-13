@@ -5,8 +5,7 @@ lulibre is a fast, modal terminal program for fixing the metadata of a
 the first pages of every book, a filter language, batch editing with undo,
 and Lua scripting. It is written in C with notcurses and libuv.
 
-**Beta.** lulibre works and is tested, but it is young, so try a change on
-a few books before a few hundred. The journal records every change, and
+**0.4 alpha.** Try a change on a few books before a few hundred. The journal records every change, and
 `u` undoes it, including removals.
 
 The [README](https://github.com/genamethi/lulibre#readme) covers installing

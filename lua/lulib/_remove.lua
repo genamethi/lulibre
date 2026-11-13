@@ -1,7 +1,7 @@
---- Bringing removed books back. store.remove sends them to calibre's recycle bin
--- (.caltrash in the library's folder), and the journal keeps each one's record. Here
--- they come back under new ids: the files and cover are added again, the metadata
--- restored, and proposals and fields of your own go with them. :undo does this for
+--- Restores removed books from calibre's recycle bin using journal metadata.
+-- `store.remove` moves files into `.caltrash` in the library folder. Restoration
+-- adds the files and cover under new book ids, restores metadata and moves saved
+-- proposals and custom fields to those ids. :undo does this for
 -- a batch that removed books (:restore-removed), and so does store.undo.
 --
 -- @library lulib._remove

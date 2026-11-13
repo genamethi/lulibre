@@ -44,7 +44,7 @@
 <br/>
 <h1>$(ldoc.project)</h1>
 
-# local site = module and '../../' or '../'
+# local site = "LULIBRE_MANUAL_ROOT/"
 <h2>Manual</h2>
 <ul class="nowrap">
   <li><a href="$(site)index.html">Home</a></li>
@@ -52,8 +52,13 @@
   <li><a href="$(site)filters/index.html">Filters</a></li>
   <li><a href="$(site)keys/index.html">Keys and commands</a></li>
   <li><a href="$(site)configuration/index.html">Configuration</a></li>
-  <li><a href="$(site)api/index.html">Lua API</a></li>
-  <li><a href="$(site)development/index.html">Development</a></li>
+  <li><a href="$(site)api/">Lua API and native modules</a></li>
+  <li><a href="$(site)api-coverage/">API coverage and stability</a></li>
+  <li><a href="$(site)api/#settings-setman">Settings</a></li>
+  <li><a href="$(site)api/#events-evman">Events</a></li>
+  <li><a href="$(site)api/#overriding-lulibres-own-behaviour">Extension points</a></li>
+  <li><a href="$(site)tmux/">Using tmux</a></li>
+  <li><a href="$(site)development/">Development</a></li>
 </ul>
 
 # if ldoc.icon_basename then

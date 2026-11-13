@@ -1,4 +1,4 @@
---- Patterns over strings and texts (txt), with string's operations.
+--- Searches strings and indexed texts with Lua patterns or LPeg patterns.
 --
 -- find, match, gmatch and gsub take string's arguments and give its
 -- results. The subject is a string or a txt (its text, with the line at
@@ -21,10 +21,20 @@ local P, S, R, B, Cp, Ct, Cmt, Carg, V = lpeg.P, lpeg.S, lpeg.R, lpeg.B, lpeg.Cp
 
 local M = setmetatable({}, { __index = lpeg })
 
---- s without case, accents or styled letters: the key filters compare by.
+--- Produces a search key without case, accents or styled letters.
+-- @function fold
+-- @tparam string s input text
+-- @treturn string
 M.fold = core.fold
---- Case for more than ASCII: Latin with accents, Greek, Cyrillic.
+--- Converts Latin, Greek and Cyrillic letters to lower case.
+-- @function lower
+-- @tparam string s input text
+-- @treturn string
 M.lower = core.lower
+--- Converts Latin, Greek and Cyrillic letters to upper case.
+-- @function upper
+-- @tparam string s input text
+-- @treturn string
 M.upper = core.upper
 
 -- the string patterns run over, and the txt when there is one

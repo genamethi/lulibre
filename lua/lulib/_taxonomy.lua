@@ -1,7 +1,6 @@
---- Decides subject names, in one place. Everything that needs a subject
--- asks taxonomy. (The Python scripts kept six maps that disagreed: math.AG
--- was "math/geometry/algebraic" in one and "math/algebraic-geometry" in
--- another, and both ended up in the library.)
+--- Maps classification codes and subject aliases to canonical tag names.
+-- Proposals and rewrites use the same mappings, including arXiv classes,
+-- Library of Congress classifications and Mathematics Subject Classification codes.
 --
 -- @library lulib._taxonomy
 -- @usage

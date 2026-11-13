@@ -1,6 +1,7 @@
---- Rewrites: a function from a field's value to a value, proposed under its
--- name in the current review, and written like any other proposal. Each is
--- a table here plus a function, and `run` is the one loop.
+--- Generates review contributions by transforming existing field values.
+-- A rewrite definition names a field and a value function. `run` applies the
+-- definition to selected books and contributes the results to a review;
+-- writing follows the same workflow as other proposals.
 --
 --     local rewrites = require "lulib._rewrites"
 --     rewrites.list.shout = { field = "title", value = function(title) return title:upper() end }

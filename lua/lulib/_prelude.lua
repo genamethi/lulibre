@@ -1,7 +1,6 @@
---- Loaded once per lua_State, before init.lua.
--- Registers the packaged grammar and commands, and uiman.list and
--- uiman.form. init.lua then runs as the first task; a set call there is a
--- live change like any other, under the command line's value.
+--- Registers packaged grammars, commands and UI helpers before init.lua.
+-- This internal startup module loads once per Lua state. Settings assigned
+-- before init.lua's first wait remain below command-line overrides.
 --
 -- @library lulib._prelude
 require "exprman._pages"

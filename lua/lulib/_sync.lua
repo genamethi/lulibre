@@ -26,6 +26,10 @@ local function staged_row(book)
   db:close()
   return row
 end
+--- Reads a staged file's path, title and duplicate-library id.
+-- @function staged
+-- @tparam integer book negative staged book id
+-- @treturn table|nil row, or nil if the staged file is absent
 M.staged = staged_row
 
 -- where a file goes when it is taken out of the folder

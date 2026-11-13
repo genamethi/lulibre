@@ -1,8 +1,8 @@
---- Online lookups. Each service is a resource with a queue
--- (net.service): a caller asks about one work and waits; the
--- service batches, paces and holds back by its own rules. Every answer is
--- kept. Lookups run only on command (:enrich); contact_email is sent only
--- when set. An answer arriving posts "source_arrived" for the book.
+--- Looks up book metadata through queued services and cached responses.
+-- `net.service` batches and rate-limits requests while callers wait for
+-- individual results. Requests run on explicit enrichment actions; they are
+-- not triggered by browsing. `contact_email` is sent only when configured.
+-- A completed lookup posts `source_arrived` with the book id and service.
 --
 -- @library net
 local bookman = require "bookman"

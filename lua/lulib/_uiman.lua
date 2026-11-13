@@ -8,7 +8,7 @@
 --       title = "review", screen = "review", columns = { "Field", "Record", "Proposed" }, follow = true,
 --       items = function() return entries(books) end,
 --       row = function(e) return { e.field, e.now, e.value, id = e.book } end,
---       actions = { accept = function(e) return wit.accept(e.id) end },
+--       actions = { accept = function(e) return require("wit").accept(e.candidate_id) end },
 --       refresh = { "records_changed" },
 --     }
 --

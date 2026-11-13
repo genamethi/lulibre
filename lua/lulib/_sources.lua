@@ -1,6 +1,6 @@
---- The sources for a book's fields: the record, the file's
--- own metadata, and the online records kept for the book. A grammar's
--- parse is not a source.
+--- Collects source records used to compare candidate field values.
+-- Sources include the live library record, embedded file metadata and
+-- cached online records. Grammar parses are candidates, not source records.
 --
 -- @library lulib._sources
 local bookman = require "bookman"

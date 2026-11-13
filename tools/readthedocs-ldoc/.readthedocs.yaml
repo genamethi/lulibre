@@ -3,17 +3,19 @@
 # .readthedocs.yaml (Settings, Advanced) to
 #   tools/readthedocs-ldoc/.readthedocs.yaml
 # and back to the one at the top of the tree for the Zensical site, which has
-# the reference under /api/. Paths here are from the top of the tree.
+# the reference under /reference/. Paths are from the top of the tree.
 version: 2
 build:
   os: ubuntu-26.04
   tools:
     python: latest # (Read the Docs wants one tool named; LDoc needs none of it)
   apt_packages:
-    - luarocks # with the Lua it uses, which LDoc runs on
+    - luarocks
+    - lua5.4
+    - liblua5.4-dev
   jobs:
     install:
-      - luarocks --local install ldoc
+      - DOC_VERSION=5.4 DOC_TREE="$PWD/build/docs-tools" python3 tools/docs/tool.py --install
     build:
       html:
-        - ~/.luarocks/bin/ldoc -d "$READTHEDOCS_OUTPUT/html" .
+        - DOC_VERSION=5.4 DOC_TREE="$PWD/build/docs-tools" DOC_OUTPUT="$READTHEDOCS_OUTPUT/html" python3 tools/docs/build.py

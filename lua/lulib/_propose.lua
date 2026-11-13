@@ -1,9 +1,8 @@
---- What :propose does, in steps, each keeping what it worked out: what the
--- grammars find in a file, the file's identifiers (lulib._ids) and how much
--- of a value is on its pages (lulib._check) are kept per file (lulib._kept).
--- Then the parses and the online records are ranked, and per field the values
--- kept as wits, the first-ranked first, the others its alternatives. Ranking reads nothing again: a new online answer, or a changed
--- setting, only ranks anew.
+--- Generates review contributions from grammars, files and online records.
+-- Grammar parses, identifiers (`lulib._ids`) and page-coverage counts
+-- (`lulib._check`) are cached per file by `lulib._kept`. Ranking combines
+-- those cached results with online records and stores candidates in rank
+-- order. New online answers and changed settings reuse the cached reads.
 --
 -- A record is only taken for the book if the book's pages bear it out
 -- (lulib._check). When the book has a record so borne out, by an identifier
@@ -344,6 +343,7 @@ local running = {}
 -- again as it ends, with the sources as they then are.
 -- @tparam integer book
 -- @tparam table w M.settings()
+-- @tparam[opt] integer review destination captured before the first wait
 function M.propose(book, w, review)
   review = review or wit.current()
   if not wit.exists(review) then return 0 end

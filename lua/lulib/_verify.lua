@@ -1,8 +1,7 @@
---- :verify: the books' records held against their files, a uiman.list. For
--- each book, how much of its title and its authors' names its pages hold,
--- and whether each identifier it has is the file's own, only mentioned, or
--- not found. It goes by what was kept (lulib._kept), reading only files not
--- read before, and changes nothing.
+--- Compares library metadata with indexed file text in a verification list.
+-- Each book shows title and author coverage and classifies identifiers as
+-- belonging to the work, cited or absent. Cached evidence (`lulib._kept`)
+-- avoids repeated reads. Verification does not change metadata.
 --
 -- The screen "verify": r proposes for the book under the cursor, adding it to
 -- the current review; R does so for every book listed; z shows the books the

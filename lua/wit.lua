@@ -3,6 +3,9 @@
 -- one accepted candidate across all reviews; no candidate means use the live
 -- library value. Generating suggestions never changes an explicit choice.
 -- Candidate ids and their values survive reranking and removal from a review.
+-- Database operations run synchronously and raise on SQL errors. Only `write`
+-- waits for an external store operation; it does not ask for confirmation.
+-- Callers should confirm a prepared snapshot before submitting it.
 -- @library wit
 local bookman = require "bookman"
 local mesr = require "mesr"
@@ -32,6 +35,8 @@ local function joined(list) return type(list) == "table" and table.concat(list, 
 local function row(id) return run("SELECT * FROM wits WHERE id=?", id)[1] end
 
 --- The live library value. An identifier field returns only its type's value.
+-- @tparam integer book book id
+-- @tparam string field field name, including identifier:TYPE
 function M.now(book, field)
   local kind = field:match("^identifier:(.+)")
   if not kind then return bookman.get(book, field) end
@@ -40,22 +45,28 @@ function M.now(book, field)
 end
 
 --- The current review, created on first use.
+-- @treturn integer review id
 function M.current()
   local r = run("SELECT id FROM reviews ORDER BY opened DESC,id DESC LIMIT 1")[1]
   if r then return r.id end
   return M.new()
 end
 --- Makes a review current without redirecting operations already running.
+-- @tparam integer review review id
 function M.open(review)
   run("UPDATE reviews SET opened=(SELECT MAX(opened)+1 FROM reviews) WHERE id=?", review)
   evman.post("proposed", {})
 end
 --- Creates and selects an empty review; returns its id.
+-- @tparam[opt] string name display name
+-- @treturn integer review id
 function M.new(name)
   run("INSERT INTO reviews(id,name,opened) VALUES ((SELECT MAX(n)+1 FROM (SELECT COALESCE(MAX(id),0) AS n FROM reviews UNION ALL SELECT COALESCE(MAX(review),0) FROM wits)),?,(SELECT COALESCE(MAX(opened),0)+1 FROM reviews))", name)
   return run("SELECT last_insert_rowid() AS id")[1].id
 end
 --- Changes a review's name.
+-- @tparam integer review review id
+-- @tparam string name new display name
 function M.name(review, name) run("UPDATE reviews SET name=? WHERE id=?", name, review) end
 
 local function choice(book, field)
@@ -87,18 +98,27 @@ local function insert(review, book, w, alt, active)
   return id
 end
 
---- Saves or reads a review's captured generation settings as a detached table.
--- Passing settings replaces the snapshot. Returns nil when none was captured.
+--- Returns whether the review exists.
+-- @tparam integer review review id
+-- @treturn boolean
 function M.exists(review) return run("SELECT id FROM reviews WHERE id=?", review)[1] ~= nil end
 --- Registers a book in the captured generation scope.
+-- @tparam integer book book id
+-- @tparam integer review destination review id
 function M.track(book, review)
   run("INSERT OR IGNORE INTO review_books VALUES (?,?)", review, book)
 end
 --- Review ids that requested generation or enrichment for a book.
+-- @tparam integer book book id
+-- @treturn table rows containing review ids as id
 function M.targets(book)
   return run("SELECT b.review AS id FROM review_books b JOIN reviews r ON r.id=b.review WHERE b.book=?", book)
 end
---- Saves or reads generation choices.
+--- Saves or reads a review's captured generation settings as a detached table.
+-- Passing settings replaces the snapshot. Returns nil when none was captured.
+-- @tparam integer review review id
+-- @tparam[opt] table settings replace saved generation choices; omitted to read
+-- @treturn table|nil detached settings snapshot, or nil if none was saved
 function M.context(review, settings)
   if settings then
     local encoded, err = json.encode(settings)
@@ -120,6 +140,10 @@ end
 
 --- Replaces active contributions for a book. Accepted candidates are retained.
 -- `only`, when supplied, restricts replacement to those field names.
+-- @tparam integer book book id
+-- @tparam table wits candidates in rank order, each with field, value and source
+-- @tparam[opt] integer review destination review; defaults to current
+-- @tparam[opt] table only set of field names to replace
 function M.set(book, wits, review, only)
   review = review or M.current()
   if not M.exists(review) then return end
@@ -149,6 +173,9 @@ function M.set(book, wits, review, only)
 end
 
 --- Adds a rewrite contribution at the front of its field's suggestions.
+-- @tparam integer book book id
+-- @tparam table w candidate with field, value and source
+-- @tparam[opt] integer review destination review; defaults to current
 function M.add(book, w, review)
   review = review or M.current()
   transaction(function()
@@ -169,6 +196,10 @@ function M.add(book, w, review)
 end
 
 --- The shared accepted candidate and revision; nil candidate follows live data.
+-- @tparam integer book book id
+-- @tparam string field field name
+-- @treturn table|nil candidate, or nil to follow live data
+-- @treturn integer accepted-choice revision
 function M.accepted(book, field)
   local c = choice(book, field)
   local w = c.candidate and row(c.candidate)
@@ -177,6 +208,10 @@ end
 
 --- Accepts a candidate everywhere. An edit creates a new manual candidate.
 -- Empty text is an accepted blank field; it is distinct from following live data.
+-- @tparam integer id candidate id
+-- @tparam[opt] string value edited text, including an intentional blank; omitted to select unchanged
+-- @tparam[opt] integer review review whose baseline to update; defaults to the candidate origin
+-- @treturn boolean|nil true, or nil and an explanation when the candidate does not exist
 function M.accept(id, value, review)
   local w = row(id)
   if not w then return nil, "no proposal " .. tostring(id) end
@@ -193,6 +228,9 @@ function M.accept(id, value, review)
   return true
 end
 --- Rejects this contribution. Other reviews' accepted choices remain selected.
+-- @tparam integer id candidate id
+-- @tparam[opt] integer review baseline review; defaults to candidate origin
+-- @treturn boolean|nil true, or nil and an explanation when the candidate does not exist
 function M.reject(id, review)
   local w = row(id)
   if not w then return nil, "no proposal " .. tostring(id) end
@@ -206,6 +244,9 @@ function M.reject(id, review)
   return true
 end
 --- Clears a field's shared accepted choice, so it follows the live value.
+-- @tparam integer id candidate identifying the book and field
+-- @tparam[opt] integer review baseline review; defaults to candidate origin
+-- @treturn boolean|nil true, or nil and an explanation when the candidate does not exist
 function M.unmark(id, review)
   local w = row(id)
   if not w then return nil, "no proposal " .. tostring(id) end
@@ -219,11 +260,16 @@ function M.unmark(id, review)
 end
 
 --- Field memberships in a review, with captured live and accepted revisions.
+-- @tparam[opt] integer review review id; defaults to current
+-- @treturn table rows with review, book, field, live and revision
 function M.fields(review) return run("SELECT * FROM review_fields WHERE review=? ORDER BY book,field", review or M.current()) end
 
 --- A book's fields and alternatives from every contributing review.
 -- Each field has `proposed` (this review), `accepted` (shared), `stale`, and
 -- `alts`. Other reviews' alternatives retain `review` and `review_name`.
+-- @tparam integer book book id
+-- @tparam[opt] table o options: review (defaults to current), deep (include hidden candidates)
+-- @treturn table fields containing alts, proposed, accepted, revision and stale
 function M.get(book, o)
   o = o or {}; local review = o.review or M.current()
   local out = {}
@@ -247,6 +293,9 @@ function M.get(book, o)
   return out
 end
 --- Every visible field in a review, grouped by book, plus the book order.
+-- @tparam[opt] table o options as for get
+-- @treturn table fields keyed by book id
+-- @treturn table book ids in display order
 function M.all(o)
   o = o or {}; local out, books = {}, {}
   for _, b in ipairs(run("SELECT DISTINCT book FROM review_fields WHERE review=? ORDER BY book", o.review or M.current())) do
@@ -256,6 +305,8 @@ function M.all(o)
   return out, books
 end
 --- The books with visible fields in a review.
+-- @tparam[opt] table o options as for get
+-- @treturn table book ids
 function M.books(o)
   o = o or {}
   local books = {}
@@ -267,6 +318,7 @@ function M.books(o)
   return books
 end
 --- Reviews with counts of visible books and shared accepted fields.
+-- @treturn table reviews with books and marked counts
 function M.reviews()
   M.current()
   local list = run("SELECT * FROM reviews ORDER BY opened DESC,id DESC")
@@ -278,6 +330,7 @@ function M.reviews()
   return list
 end
 --- Discards a review's contributions without clearing shared accepted choices.
+-- @tparam integer review review id
 function M.discard(review)
   transaction(function()
     run("UPDATE wits SET active=0,alt=-id WHERE review=?", review)
@@ -299,6 +352,9 @@ local function change(w)
 end
 --- Snapshots accepted values for this review's fields, optionally limited to books.
 -- Pass the returned snapshot to write after confirming its exact field count.
+-- @tparam[opt] integer review review id; defaults to current
+-- @tparam[opt] table books book ids to include; omitted for all review fields
+-- @treturn table snapshot; fields contains the exact submitted candidates
 function M.prepare(review, books)
   review = review or M.current()
   local allowed; if books then allowed = {}; for _, b in ipairs(books) do allowed[b] = true end end
@@ -318,6 +374,8 @@ end
 --- Writes a snapshot, or the accepted choices for a review. Waits for the store.
 -- Completion clears only submitted revisions; newer choices survive. Returns
 -- batch id and submitted field count, or nil and the store's error.
+-- @tparam[opt] integer|table review review id or prepared snapshot; defaults to current review
+-- @tparam[opt] table books book ids; only used when preparing from a review id
 function M.write(review, books)
   local snapshot = type(review) == "table" and review or M.prepare(review, books)
   if #snapshot.fields == 0 then return 0, 0 end
@@ -354,6 +412,10 @@ function M.write(review, books)
   return batch, #snapshot.fields
 end
 --- Builds a write snapshot from this review's own suggestions, without selection.
+-- @tparam integer review review id
+-- @tparam[opt] table books book ids to include
+-- @tparam[opt] boolean deep include hidden suggestions
+-- @treturn table snapshot with from_review set; writing selects these candidates first
 function M.prepare_from(review, books, deep)
   local allowed; if books then allowed = {}; for _, b in ipairs(books) do allowed[b] = true end end
   local snapshot = { review = review, fields = {}, from_review = true }
@@ -367,6 +429,11 @@ function M.prepare_from(review, books, deep)
   return snapshot
 end
 --- Creates and accepts a manual value, including a blank string.
+-- @tparam integer review review receiving the baseline
+-- @tparam integer book book id
+-- @tparam string field field name
+-- @tparam string value manual text, including an intentional blank
+-- @treturn boolean true
 function M.manual(review, book, field, value)
   local id
   transaction(function()
@@ -379,6 +446,12 @@ function M.manual(review, book, field, value)
   return true
 end
 --- Selects this review's first active contribution for one field or all fields.
+-- @tparam integer review review id
+-- @tparam[opt] integer book restrict to one book
+-- @tparam[opt] string field restrict to one field
+-- @tparam[opt] table books restrict to these book ids
+-- @tparam[opt] boolean deep include hidden suggestions
+-- @treturn integer fields selected
 function M.select_review(review, book, field, books, deep)
   local n = 0
   local allowed; if books then allowed = {}; for _, b in ipairs(books) do allowed[b] = true end end
@@ -392,6 +465,8 @@ function M.select_review(review, book, field, books, deep)
   return n
 end
 --- Lists fields whose live value or accepted choice changed since this review.
+-- @tparam[opt] integer review review id; defaults to current
+-- @treturn table changed field memberships
 function M.changed(review)
   local out = {}
   for _, f in ipairs(M.fields(review)) do
@@ -401,6 +476,8 @@ function M.changed(review)
   return out
 end
 --- Drops stale contributions from this review; accepted references are retained.
+-- @tparam integer review review id
+-- @treturn integer field memberships removed
 function M.drop_changed(review)
   local fields = M.changed(review)
   transaction(function()
@@ -413,6 +490,8 @@ function M.drop_changed(review)
   return #fields
 end
 --- Removes contributions already equal to the live record, unless accepted.
+-- @tparam[opt] integer review review id; defaults to current
+-- @treturn integer contributions removed
 function M.prune(review)
   review = review or M.current(); local n = 0
   transaction(function()
@@ -426,6 +505,8 @@ function M.prune(review)
   return n
 end
 --- Moves staged fields and choices to their library book id.
+-- @tparam integer from staged book id
+-- @tparam integer to library book id
 function M.move(from, to)
   transaction(function()
     for _, w in ipairs(run("SELECT * FROM wits WHERE book=? ORDER BY id", from)) do

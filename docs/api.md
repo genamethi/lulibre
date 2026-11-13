@@ -1,8 +1,7 @@
 # Lua API
 
 lulibre runs Lua 5.4 or 5.5. `~/.config/lulibre/init.lua` runs at start, as
-the first task. Empty, or missing, lulibre works the same: everything
-below is there without it.
+the first task. An empty or missing init.lua leaves the packaged commands and APIs available.
 
     :lua CODE                   Lua, as a task (dofile runs a file)
     lulibre run FILE [args]     a Lua file with no interface; print goes to stdout
@@ -71,11 +70,11 @@ found first, then `lua/` in the configuration folder, then the module
 prefix `path.modtree` names. A module of yours is required under a name
 of its own.
 
-Two parts are C's unless a handler of yours takes their place, set as a
-field; setting it to nil gives the part back. A handler runs as a task,
-so it can wait. setman and `lulib.opt` reach both by name, `ocr_eng` and
-`store.calibre`, though they are no settings of the store: the command
-line and the saved state hold none.
+OCR and calibre writes use native implementations unless a script assigns
+`utils.ocr_eng` or `store.calibre`. Assign nil to restore the native handler.
+Handlers run as tasks and may wait. `setman` and `lulib.opt` also access these
+handlers by the names `ocr_eng` and `store.calibre`; handlers are not persisted
+settings and cannot be supplied through the command line.
 
     utils.ocr_eng = function(path, page, lang) return utils.exec({ "my-ocr", path, tostring(page) }).stdout end
 
@@ -195,7 +194,7 @@ lulibre's back. [Keys and commands](keys.md) has the key notation.
 | `bookman.get(id)` | a book, or nil |
 | `bookman.get(id, field)` | the field's value as a string, `""` when it has none (an unknown author too); `identifier:TYPE` one identifier's value; nil when there is no such book |
 | `bookman.count(filter)` | number |
-| `bookman.authors()` `bookman.tags()` | `{ {name=, books=}, ... }`, most used first |
+| `bookman.authors()` `bookman.tags()` `bookman.series()` | `{ {name=, books=}, ... }`, most used first |
 | `bookman.files(id)` | what the index holds of the book's files: `{ {path=, format=, outcome=, pages=, ...}, ... }` |
 
 A **book** is `{ id, title, authors = {...}, author = "A & B", tags =
@@ -384,7 +383,12 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `uiman.again(command, {args=, selection=})` | runs a command made in Lua so that it may open a second copy of a screen already open (`:new`) |
 | `lulib._rank`, `trust`, `lulib._sources` | what each value scores: how sure its reading is, agreement with the sources, and the record of review decisions on where it came from |
 | `mesr.found(value, text [, skip])` | how many of value's words the text holds as whole words, then how many there are; skip, a table of folded words not to count |
-| `mesr.cmp(kind, a, b)` `mesr.score(kind, a, b)` `mesr.fuzzy(query, s)` | `"equal"`, `"contains"`, `"contained"`, `"near"` or `"differs"`, then both scores; kind `text`, `people`, `tags`, `date`, `ident`, or a field's name, compared as its kind (`pubdate` as a date, `identifier:isbn` as an identifier) |
+| `mesr.cmp(kind, a, b)` | `"equal"`, `"contains"`, `"contained"`, `"near"` or `"differs"`, then both scores; kind `text`, `people`, `tags`, `date`, `ident`, or a field's name, compared as its kind (`pubdate` as a date, `identifier:isbn` as an identifier) |
+
+`mesr.score(kind, a, b)` returns the directional similarity score from a to b.
+`mesr.fuzzy(query, candidate)` returns a fuzzy-match score (higher is better),
+or nil when no match exists. `mesr.canonical(kind, value)` normalizes an
+identifier, or returns nil when it is invalid.
 
 ## Online lookups
 
@@ -406,6 +410,7 @@ alone for its hold when it says it is asked too much.
     local sql = require "sql"
     local db = sql.open(path)                 -- raises when it cannot
     for _, row in ipairs(sql.run(db, "SELECT name FROM t WHERE instr(fold(name), ?) > 0", "erdos")) do ... end
+    db:close()
 
 | Call | Does |
 |---|---|
@@ -417,8 +422,9 @@ The connection is
 into lulibre, with everything else it does. Every connection it opens has lulibre's two SQL functions:
 `fold(s)`, s without case, accents or styled letters, the key filters
 compare by; and `find(s, pattern)`, a Lua pattern match. Queries
-run on the Lua thread and do not wait like the calls above: a long one
-holds the other tasks up.
+run synchronously on the Lua thread rather than yielding to the task scheduler: a long one
+holds the other tasks up. Close connections explicitly with `db:close()`;
+this binding does not provide a `<close>` metamethod.
 
 ## Requests: curl
 
@@ -441,7 +447,7 @@ with a body; `timeout` is in milliseconds.
 |---|---|
 | `uiman.notify(msg [, "error"])` `print(...)` | the message line, and the log |
 | `uiman.exec(line)` | run a command line |
-| `uiman.mark(id [, on])` | |
+| `uiman.mark(id [, on])` | set or clear a book's mark; omitted `on` toggles it |
 | `uiman.jump(id)` | waits: the list's cursor to a book; false if the book is not in the list |
 | `uiman.filter([text])` | waits: the filter, or set it |
 | `uiman.pick(items [, {title=}])` | waits: the item picked and its index, or nil |
@@ -452,9 +458,29 @@ with a body; `timeout` is in milliseconds.
 | `scrnman.create(name, {title=, actions=, hint=, place=, tab=, views=})` | a screen: its actions (`{name, keys, what it does}`) and those its hint shows; where its views go, `place = {kind=, size=}` with kind `band` (along the bottom), `column` (down the left), `over` (in the list's place), `tiled` (beside the focused window), `float` (a box above the windows) or `overlay` (over all of them), unless the one opening a view says otherwise; `tab = true` gives it a tab in the bar, which runs the command named as the screen, and its view stands in the list's place while it is open. `views = { about = {kind=, size=} }` names windows beside the main one: `uiman.panel{screen = name, view = "about"}` opens one, and it closes with the screen's main panel. Made again under its name, it replaces the one before |
 | `scrnman.set(name, {hint=, title=, place=})` | a screen's, or one of lulibre's places' (`console`, `pager`, `picker`, `select`, `panel`, `line`), hint and title; `hint = {}` shows none. `place = {kind=, size=}` moves a screen's views, the console (the next time it opens) or `preview` (`band`, `column` or `tiled`, at once). Until `:restart-scripts` |
 | `uiman.panel{...}` | a panel of rows the task that opened it steers; with `screen=`, a key bound to one of the screen's actions comes back from `p:wait()` as the action's name; with `form = true`, its rows (`{label, value}`) are a form's fields, and the place `form`'s `edit` asks for a field's value on the line, `p:wait()` returning `"edit"`, the row and the value; `p:wait()` waits for its keys; one task at a time waits on a panel, and a second one's `p:wait()` raises |
-| `uiman.clipboard([text])` `uiman.edit_file(path)` `uiman.in_terminal(argv)` | wait |
-| `uiman.progress(text)` `uiman.status(name, text [, style])` `uiman.log(text [, level])` | |
+| `uiman.clipboard([text])` | waits: read text (or nil), or copy text and return whether copying succeeded |
+| `uiman.edit_file(path)` `uiman.in_terminal(argv)` | wait: hand over the terminal until the editor or process exits; return its status, or nil and why it could not start |
+| `uiman.progress(text)` | replace the progress message; nil clears it |
+| `uiman.status(name, text [, style])` | set a named status badge; nil text removes it; style is `accent`, `ok`, `warn`, `error` or `dim` |
+| `uiman.log(text [, level])` | append to the log at `info` by default; levels are `error`, `warn`, `info`, `debug` |
 | `uiman.theme.<name> = colour` | the interface's colours |
+
+Keep a panel in a `<close>` variable to close it on return, error or task
+cancellation. A closed panel's `p:wait()` returns nil. Setters send UI
+messages and return immediately; the cursor getter waits for the UI response.
+
+| Panel method | Contract |
+|---|---|
+| `p:title(text)` `p:help(text)` `p:columns(columns)` | replace the title, hint or column definitions; a column is a title or `{title, width}` |
+| `p:cursor([row])` | waits: optionally select a one-based row, then return the current row, or nil for an empty/closed panel |
+| `p:is_open()` | whether the Lua handle has observed the panel as open; does not wait for UI messages |
+| `p:close()` | close the panel; subsequent closes are harmless |
+| `p:hide()` `p:show()` `p:focus()` | hide without closing, show again, or show and focus |
+| `p:preview(book_or_text)` | pin the preview to a book id or explanatory text; nil resumes following rows |
+| `p:height(share)` | resize to a fraction of the screen, from 0.1 to 0.9 |
+| `p:keys(keys)` | replace the list of keys handled by the panel |
+| `p:tabs(names, current)` | replace tab labels and the selected one-based tab; a click reports `"<Tab>"` and its index through `p:wait()` |
+| `p:send(action [, row])` | queue an event for this panel from another task; it does not invoke an action handler itself |
 
 `uiman.list` shows a sequence, one item to a row, and `uiman.form` a
 record, one field to a row. Each waits until it is closed, and reads its
@@ -508,12 +534,16 @@ but for `?`, which shows help with the screen's actions first.
 | `taskman.wake(id)` | ends task id's sleep now, timed or not: true if it slept |
 | `taskman.self()` | the running task's id; nil outside a task |
 | `taskman.yield()` | waits: the other tasks take a turn |
-| `taskman.tasks()` `taskman.cancel(id)` | |
-| `utils.exec(argv [, {stdin=, cwd=, timeout=}])` | waits: `{code=, stdout=, stderr=, ...}` |
-| `utils.index{pages=, force=, filter=}` | waits: index the files |
-| `utils.md5(path)` | waits: the file's MD5, kept in the index |
+| `taskman.tasks()` | `{ {id=, name=, state=}, ... }` for active tasks |
+| `taskman.cancel(id)` | requests cancellation; returns whether the task was found; resources close as the task stops |
+| `utils.exec(argv [, {stdin=, cwd=, timeout=}])` | waits: `{code=, signal=, stdout=, stderr=, timed_out=}`; nil and a message if startup failed; timeout is milliseconds |
+| `utils.index{pages=, force=, retry=, filter=}` | waits: index files; returns `{files=, queued=, ok=, failed=, missing=, seconds=}`, or nil and a message; joins an active indexing run |
+| `utils.md5(path)` | waits for an uncached hash: 32 hexadecimal digits, or nil and a message; cached until file size or modification time changes |
 
-Each C module documents itself at the top of its `src/lua/l_*.c`.
+The [API inventory](api-coverage.md) maps native modules to their reference
+sections and distinguishes public extension points from internal helpers.
+The generated reference documents Lua modules; `:help` reads the installed
+Markdown guides rather than generated HTML.
 
 ## Coordinated panel updates
 

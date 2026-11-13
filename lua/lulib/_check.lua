@@ -1,13 +1,10 @@
---- How much of a value is on a file's pages, and whether an online record
--- is the book the file holds.
+--- Measures page coverage of field values and checks online record identity.
 --
--- What is counted is kept per file and value (lulib._kept), and what it
--- scores is worked out from the count: changing a setting reads nothing
--- again. A record's score is its title's on the pages, plus what its
--- authors found there add; with a page count too far from the file's it is
--- not the book, whatever its score. A record with no page count, or a file
--- with none, is not judged by it; a file whose text can't be read judges
--- nothing.
+-- Counts are cached per file and value by `lulib._kept`; changing scoring
+-- settings reuses those counts. Record identity combines title and author
+-- coverage. A page-count difference beyond the configured tolerance rejects
+-- the match regardless of coverage. Missing page counts skip that check;
+-- unreadable text cannot establish record identity.
 --
 -- The settings: check_title_k, check_title_base, check_authors, check_pages,
 -- check_same.

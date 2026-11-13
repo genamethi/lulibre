@@ -109,6 +109,8 @@ local doi_label = (P "https://" + "http://") * (P "dx." ^ -1) * "doi.org/"
 --- A DOI, with or without its label (doi:, https://doi.org/), captured in
 -- lower case without it.
 local doi_number = C(P "10." * digit ^ 4 * "/" * (1 - S " \t\n\f,;\"'<>[]{}") ^ 1)
+--- Captures a DOI with an optional label, removing trailing sentence punctuation.
+-- Balanced parentheses remain part of the identifier; unmatched closing ones end it.
 M.doi = checked(doi_label ^ -1 * doi_number, doi)
 
 local arxiv_new = digit * digit * digit * digit * "." * digit * digit * digit * digit * digit ^ -1
