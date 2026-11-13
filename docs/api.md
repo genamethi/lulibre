@@ -398,12 +398,37 @@ identifier, or returns nil when it is invalid.
     net.records(book)                    -- the kept answers, as fields
 
 A service is defined with `require("net.service").define(name,
-{ident=, pace=, hold=, batch=, request=, record=})`; Crossref, Open
+{ident=, pace=, hold=, batch=, rate_group=, request=, record=})`; Crossref, Open
 Library and arXiv come with lulibre. Every answer is kept, for every
 library, in the file `path.netdb`, and a kept one is not
 asked for again. A service is asked no
 sooner than its pace, as many works at once as its batch, and is left
 alone for its hold when it says it is asked too much.
+
+Pacing and requested pauses persist in `path.netdb` across process and script
+restarts. `rate_group` defaults to the service name. Lookup paths using one
+provider pool can share a group; Crossref DOI and title lookups share `crossref`.
+Processes using the same cache coordinate one active request per group, while
+unrelated groups remain independent. A worker rechecks cached answers after
+waiting for another process. Existing cached answers remain usable during a hold.
+
+`pace` and `hold` are nonnegative seconds and may be fractional; `batch` is a
+positive integer. The delay after a request is at least its pace or elapsed
+duration, whichever is greater. The request callback's third failure result
+may be true, delay-seconds or an HTTP-date string; the greater of the configured
+hold and the requested delay is retained. A held request fails with a reason;
+it is not automatically retried. An explicit false answer is a cached missing
+record; request failures, invalid maps and empty answer strings are not.
+
+Request slots use separate SQLite lock files beside the cache, under
+`<net.db>.requests/`; no cache transaction spans a request or task wait. Closing
+or cancelling the worker releases the slot, and process exit releases its OS
+lock. An interrupted request retains its saved cooldown. `:memory:` caches
+coordinate within their own Lua state and do not persist across restarts.
+
+Worker failure/cancellation settles queued callers too. Each caller keeps its
+own completed result, so a new request for a failed key cannot replace an older
+caller's error before that caller resumes.
 
 ## Databases: sql
 
@@ -440,6 +465,10 @@ request that got none (refused, timed out, cancelled). Redirects are
 followed, and `url` is where the answer came from. `headers` are by
 lower-case name, repeated ones joined by ", ". The method is GET, or POST
 with a body; `timeout` is in milliseconds.
+
+`curl.getdate(text)` parses a date using libcurl and returns its Unix timestamp,
+or nil when it cannot be parsed. It does not wait. Service pacing uses it for
+Retry-After's HTTP-date form.
 
 ## The interface: uiman
 

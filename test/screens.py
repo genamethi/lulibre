@@ -102,6 +102,23 @@ end)
 -- A panel permits complete commands, not every binding sharing their prefixes.
 cmdman.create("keyallowed", function(o) note("allowed|" .. o.args) end)
 cmdman.create("keyblocked", function(o) note("blocked|" .. o.args) end)
+local service = require "net.service"
+service.define("screen-hold", { pace = 0, hold = 60, request = function()
+  note("screen service asked")
+  return nil, "fixture server pause", 60
+end })
+cmdman.create("screenhold", function(o)
+  local _, why = service.ask("screen-hold", o.args)
+  note("screen hold|" .. tostring(why))
+end)
+service.define("screen-active", { pace = 0, request = function(keys)
+  if keys[1] == "active" then note("screen active started"); taskman.sleep(60000) end
+  return { [keys[1]] = "ok" }
+end })
+cmdman.create("screenactive", function(o)
+  local value = service.ask("screen-active", o.args)
+  note("screen active|" .. tostring(value))
+end)
 keymap.set("n", "ux", "keyallowed pair")
 keymap.set("n", "uy", "keyblocked pair")
 keymap.set("n", "t", "keyallowed short")
@@ -369,10 +386,14 @@ keys(":demopick\r", 1.5)
 keys(":lua note('typed')\r", 0.6)   # into the books picker, which is still open
 keys("\x1b", 0.3)
 keys(":lua note('after')\r", 0.6)
+keys(":screenhold first\r", 0.5)
+keys(":screenactive active\r", 0.4)
 keys(":lua note('asleep|' .. taskman.spawn(function() taskman.sleep(60000) end))\r", 0.6)
 keys(":restart-scripts\r", 2.5)
 asleep = [l for l in open(out).read().splitlines() if l.startswith("asleep|")] if os.path.exists(out) else []
 keys(":lua note('stale|' .. tostring(taskman.wake(%s)))\r" % (asleep[0].split("|")[1] if asleep else "0"), 0.6)
+keys(":screenhold second\r", 0.5)
+keys(":screenactive retry\r", 0.5)
 keys(":q\r", 0)
 end = time.time() + 5
 while time.time() < end:
@@ -439,6 +460,10 @@ check("lulibre's own commands complete from the same table", "sorted|sort:title"
 check("a second task's p:wait is refused, and the first hears the panel close",
       "second|false" in got and "first|nil" in got)
 check("after :restart-scripts, wake finds no sleeper of the old state", "stale|false" in got)
+check("service-requested pauses survive :restart-scripts", got.count("screen service asked") == 1
+      and "screen hold|held back:" in got)
+check("restarting scripts cancels active service work and releases its request slot", "screen active started" in got
+      and "screen active|ok" in got)
 check("uiman.input lets go of on_change once answered", "on_change let go|true" in got)
 check("a task's pick cancelled late leaves the picker that took its place open",
       "after" in got and "typed" not in got)
