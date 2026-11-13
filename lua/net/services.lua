@@ -4,7 +4,9 @@
 --
 -- Default request intervals are 1 second for Crossref DOI and OpenAlex,
 -- 2 seconds for Crossref title, zbMATH and Open Library, and 5 seconds for
--- arXiv batches of up to 40 ids. Each service uses one connection at a time.
+-- arXiv. Crossref DOI and Open Library send batches of up to 20 identifiers;
+-- arXiv sends batches of up to 40 ids.
+-- Each service uses one connection at a time.
 -- Rate-limit responses pause its queue rather than triggering retries.
 --
 -- @submodule net
@@ -25,6 +27,38 @@ local function status(body, code, retry)
   if code == 404 then return false end
   if code == 429 or code == 503 then return nil, ("the service asked to be left alone (%d)"):format(code), retry or true end
   return nil, ("HTTP %s"):format(tostring(code))
+end
+
+-- Preserve JSON object/array/null distinctions, and reject trailing payloads.
+-- A broken reply must never become a cached negative result.
+local function object(v)
+  return type(v) == "table" and getmetatable(v) and getmetatable(v).__jsontype == "object"
+end
+
+local function array(v)
+  return type(v) == "table" and getmetatable(v) and getmetatable(v).__jsontype == "array"
+end
+
+local function text(v) return type(v) == "string" and v:find("%S") end
+
+local function decode(body)
+  if type(body) ~= "string" then return nil end
+  local value, pos, err = json.decode(body, 1, json.null)
+  if err or not object(value) or not body:sub(pos):match("^%s*$") then return nil end
+  return value
+end
+
+local function unreadable(name) return nil, "unreadable reply from " .. name end
+
+-- Check the fields consumed by the reader before storing a successful answer.
+-- Unknown provider fields remain untouched; sparse records are legitimate.
+local function readable(reader, value)
+  local ok, fields = pcall(reader, value)
+  if not ok then return false end
+  for _, v in pairs(fields) do
+    if type(v) ~= "string" and type(v) ~= "number" then return false end
+  end
+  return true
 end
 
 -- "123-145" as 23 pages
@@ -70,15 +104,68 @@ local function crossref_fields(m)
   }
 end
 
+-- Provider contracts and request etiquette:
+-- https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-filters/
+-- https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication
+local function crossref_item(item)
+  if not object(item) or not text(item.DOI) then return false end
+  for _, field in ipairs { "title", "subtitle", "container-title" } do
+    if item[field] ~= nil then
+      if not array(item[field]) then return false end
+      for _, value in ipairs(item[field]) do if type(value) ~= "string" then return false end end
+    end
+  end
+  return readable(crossref_fields, item)
+end
+
+-- Commas delimit filters even when URL-escaped. Such DOIs use the singleton
+-- endpoint, selected by the queue before requesting, never by a retry/fallback.
+local function crossref_batchable(key) return not key:find("[,%s]") end
+
 service.define("crossref", {
-  ident = "doi", pace = 1, hold = 300, batch = 1,
+  ident = "doi", pace = 1, hold = 300, batch = 20, batchable = crossref_batchable,
   request = function(keys, mail)
-    local key = keys[1]
-    local body, code, retry = net().get("https://api.crossref.org/works/" .. encode(key), mail)
+    local url, wanted, out = "https://api.crossref.org/works/" .. encode(keys[1]), {}, {}
+    if #keys > 1 then
+      local filters = {}
+      for _, key in ipairs(keys) do
+        if not crossref_batchable(key) then return nil, "DOI cannot be expressed in a Crossref batch filter" end
+        filters[#filters + 1] = "doi:" .. encode(key)
+        local canonical = key:lower()
+        wanted[canonical] = wanted[canonical] or {}
+        table.insert(wanted[canonical], key)
+        out[key] = false
+      end
+      -- Repeated DOI filters are ORed; rows covers every requested identifier.
+      -- https://api.crossref.org/ (GET /works, filter and select parameters)
+      url = "https://api.crossref.org/works?filter=" .. table.concat(filters, ",") .. "&rows=" .. #keys
+        .. "&select=DOI,type,title,subtitle,author,issued,publisher,container-title,page"
+    end
+    local body, code, retry = net().get(url, mail)
     if not body then return nil, code end
+    if code == 404 and #keys > 1 then return nil, "HTTP 404 from Crossref works list" end
     local answer, err, hold = status(body, code, retry)
     if answer == nil then return nil, err, hold end
-    return { [key] = answer }
+    if answer == false then return { [keys[1]] = false } end
+    local data = decode(answer)
+    if not data or data.status ~= "ok" then return unreadable("Crossref") end
+    if #keys == 1 then
+      if data["message-type"] ~= "work" or not crossref_item(data.message)
+          or data.message.DOI:lower() ~= keys[1]:lower() then return unreadable("Crossref") end
+      return { [keys[1]] = answer }
+    end
+    if data["message-type"] ~= "work-list" or not object(data.message) or not array(data.message.items)
+        or data.message["total-results"] ~= #data.message.items then return unreadable("Crossref") end
+    local seen = {}
+    for _, item in ipairs(data.message.items) do
+      if not crossref_item(item) then return unreadable("Crossref") end
+      local canonical = item.DOI:lower()
+      if not wanted[canonical] or seen[canonical] then return unreadable("Crossref") end
+      seen[canonical] = true
+      local record = json.encode { status = "ok", ["message-type"] = "work", message = item }
+      for _, key in ipairs(wanted[canonical]) do out[key] = record end
+    end
+    return out
   end,
   record = function(answer)
     return crossref_fields((json.decode(answer) or {}).message or {})
@@ -97,10 +184,17 @@ service.define("crossref-title", {
     local key = keys[1]
     local body, code, retry = net().get("https://api.crossref.org/works?rows=3&query.bibliographic=" .. encode(key), mail)
     if not body then return nil, code end
+    if code == 404 then return nil, "HTTP 404 from Crossref works list" end
     local answer, err, hold = status(body, code, retry)
     if answer == nil then return nil, err, hold end
+    local data = decode(answer)
+    if not data or data.status ~= "ok" or data["message-type"] ~= "work-list"
+        or not object(data.message) or not array(data.message.items) then return unreadable("Crossref") end
+    for _, item in ipairs(data.message.items) do
+      if not crossref_item(item) then return unreadable("Crossref") end
+    end
     local check = require "lulib._check"
-    for _, item in ipairs(((json.decode(answer or "") or {}).message or {}).items or {}) do
+    for _, item in ipairs(data.message.items) do
       local fields = crossref_fields(item)
       if fields.title and check.titles_agree(key, fields.title) then return { [key] = json.encode(item) } end
     end
@@ -117,6 +211,9 @@ local function forename_first(name)
   return family and (stringx.strip(given) .. " " .. stringx.strip(family)) or name
 end
 
+local zbmath_fields
+
+-- https://api.zbmath.org/v1/openapi.json
 -- zbMATH Open classifies each work by hand: its MSC codes are the best source of
 -- a mathematics work's subject. Asked by DOI or arXiv number.
 service.define("zbmath", {
@@ -129,36 +226,52 @@ service.define("zbmath", {
     if not body then return nil, code end
     local answer, err, hold = status(body, code, retry)
     if answer == nil then return nil, err, hold end
-    local doc = ((answer and json.decode(answer)) or {}).result
-    if type(doc) ~= "table" or not doc[1] then return { [key] = false } end
-    return { [key] = json.encode(doc[1]) }
-  end,
-  record = function(answer)
-    local doc = json.decode(answer) or {}
-    local names = {}
-    for _, a in ipairs(type(doc.contributors) == "table" and doc.contributors.authors or {}) do
-      if type(a.name) == "string" then names[#names + 1] = forename_first(a.name) end
-    end
-    local title = type(doc.title) == "table" and type(doc.title.title) == "string" and doc.title.title or nil
-    local taxonomy = require "lulib._taxonomy"
-    local tags, seen = {}, {}
-    for _, m in ipairs(type(doc.msc) == "table" and doc.msc or {}) do
-      local area = type(m.code) == "string" and m.code:match("^(%d%d)")
-      local tag = area and taxonomy.msc[area]
-      if tag and not seen[tag] and tag ~= "math/general" then
-        seen[tag] = true
-        tags[#tags + 1] = tag
+    local data = decode(body)
+    if answer == false then
+      if data and data.result == json.null and object(data.status)
+          and data.status.status_code == 404 and data.status.execution_bool == false then
+        return { [key] = false }
       end
+      return unreadable("zbMATH")
     end
-    return {
-      title = title and (title:gsub("%s+", " "):gsub("%s*%.$", "")),
-      authors = #names > 0 and table.concat(names, " & ") or nil,
-      pubdate = doc.year and tostring(doc.year),
-      tags = #tags > 0 and table.concat(tags, ", ") or nil,
-    }
+    if not data or not object(data.status) or data.status.status_code ~= 200
+        or data.status.execution_bool ~= true or not array(data.result) then return unreadable("zbMATH") end
+    for _, doc in ipairs(data.result) do
+      if not object(doc) or type(doc.id) ~= "number" or not object(doc.title)
+          or not text(doc.title.title) or not readable(zbmath_fields, doc) then return unreadable("zbMATH") end
+    end
+    return { [key] = data.result[1] and json.encode(data.result[1]) or false }
   end,
+  record = function(answer) return zbmath_fields(json.decode(answer) or {}) end,
 })
 
+zbmath_fields = function(doc)
+  local names = {}
+  for _, a in ipairs(type(doc.contributors) == "table" and doc.contributors.authors or {}) do
+    if type(a.name) == "string" then names[#names + 1] = forename_first(a.name) end
+  end
+  local title = type(doc.title) == "table" and type(doc.title.title) == "string" and doc.title.title or nil
+  local taxonomy = require "lulib._taxonomy"
+  local tags, seen = {}, {}
+  for _, m in ipairs(type(doc.msc) == "table" and doc.msc or {}) do
+    local area = type(m.code) == "string" and m.code:match("^(%d%d)")
+    local tag = area and taxonomy.msc[area]
+    if tag and not seen[tag] and tag ~= "math/general" then
+      seen[tag] = true
+      tags[#tags + 1] = tag
+    end
+  end
+  return {
+    title = title and (title:gsub("%s+", " "):gsub("%s*%.$", "")),
+    authors = #names > 0 and table.concat(names, " & ") or nil,
+    pubdate = (type(doc.year) == "number" or type(doc.year) == "string") and tostring(doc.year) or nil,
+    tags = #tags > 0 and table.concat(tags, ", ") or nil,
+  }
+end
+
+local openalex_fields
+
+-- https://docs.openalex.org/api-entities/works/get-a-single-work
 -- OpenAlex: works Crossref doesn't have. (No subject is taken from it: it sorts
 -- works into topics by machine.)
 service.define("openalex", {
@@ -169,25 +282,32 @@ service.define("openalex", {
     if not body then return nil, code end
     local answer, err, hold = status(body, code, retry)
     if answer == nil then return nil, err, hold end
+    if answer ~= false then
+      local w = decode(answer)
+      if not w or not text(w.id) or not text(w.doi)
+          or w.doi:lower():gsub("^https?://doi.org/", "") ~= key:lower()
+          or not readable(openalex_fields, w) then return unreadable("OpenAlex") end
+    end
     return { [key] = answer }
   end,
-  record = function(answer)
-    local w = json.decode(answer) or {}
-    local names = {}
-    for _, a in ipairs(type(w.authorships) == "table" and w.authorships or {}) do
-      if type(a.author) == "table" and type(a.author.display_name) == "string" then names[#names + 1] = a.author.display_name end
-    end
-    local place = type(w.primary_location) == "table" and type(w.primary_location.source) == "table" and w.primary_location.source
-    local layouts = require "lulib._layouts"
-    return {
-      title = type(w.title) == "string" and (w.title:gsub("%s+", " ")) or nil,
-      authors = #names > 0 and table.concat(names, " & ") or nil,
-      pubdate = w.publication_date or (w.publication_year and tostring(w.publication_year)),
-      publisher = place and type(place.display_name) == "string"
-        and layouts.with_journal(layouts.known_house(place.host_organization_name), place.display_name) or nil,
-    }
-  end,
+  record = function(answer) return openalex_fields(json.decode(answer) or {}) end,
 })
+
+openalex_fields = function(w)
+  local names = {}
+  for _, a in ipairs(type(w.authorships) == "table" and w.authorships or {}) do
+    if type(a.author) == "table" and type(a.author.display_name) == "string" then names[#names + 1] = a.author.display_name end
+  end
+  local place = type(w.primary_location) == "table" and type(w.primary_location.source) == "table" and w.primary_location.source
+  local layouts = require "lulib._layouts"
+  return {
+    title = type(w.title) == "string" and (w.title:gsub("%s+", " ")) or nil,
+    authors = #names > 0 and table.concat(names, " & ") or nil,
+    pubdate = w.publication_date or (w.publication_year and tostring(w.publication_year)),
+    publisher = place and type(place.display_name) == "string"
+      and layouts.with_journal(layouts.known_house(place.host_organization_name), place.display_name) or nil,
+  }
+end
 
 local MONTHS = { january = 1, february = 2, march = 3, april = 4, may = 5, june = 6, july = 7, august = 8,
                  september = 9, october = 10, november = 11, december = 12 }
@@ -256,16 +376,36 @@ M_openlibrary_fields = function(b)
   }
 end
 
+-- The Books API accepts comma-separated bibkeys and omits unknown keys.
+-- https://openlibrary.org/dev/docs/api/books
+-- https://openlibrary.org/developers/api (cache, identify, use dumps for bulk access)
 service.define("openlibrary", {
-  ident = "isbn", pace = 2, hold = 300, batch = 1,
+  ident = "isbn", pace = 2, hold = 300, batch = 20,
   request = function(keys, mail)
-    local key = keys[1]
-    local body, code, retry = net().get(("https://openlibrary.org/api/books?bibkeys=ISBN:%s&format=json&jscmd=data"):format(key), mail)
+    local bibkeys, wanted = {}, {}
+    for i, key in ipairs(keys) do
+      bibkeys[i] = "ISBN:" .. encode(key)
+      wanted["ISBN:" .. key] = key
+    end
+    local body, code, retry = net().get("https://openlibrary.org/api/books?bibkeys="
+      .. table.concat(bibkeys, ",") .. "&format=json&jscmd=data", mail)
     if not body then return nil, code end
+    -- This is a collection endpoint: a missing route is not a missing ISBN.
+    if code == 404 then return nil, "HTTP 404 from Open Library Books API" end
     local answer, err, hold = status(body, code, retry)
     if answer == nil then return nil, err, hold end
-    if answer and answer:match("^%s*{%s*}%s*$") then answer = false end
-    return { [key] = answer }
+    local data = decode(answer)
+    if not data then return unreadable("Open Library") end
+    for bibkey, book in pairs(data) do
+      if not wanted[bibkey] or not object(book) or not text(book.title)
+          or not readable(M_openlibrary_fields, book) then return unreadable("Open Library") end
+    end
+    local out = {}
+    for _, key in ipairs(keys) do
+      local bibkey = "ISBN:" .. key
+      out[key] = data[bibkey] and json.encode { [bibkey] = data[bibkey] } or false
+    end
+    return out
   end,
   record = function(answer)
     local _, b = next(json.decode(answer) or {})

@@ -118,6 +118,16 @@ processes, cancelled workers and failure-versus-missing cache entries. No real
 service is contacted. `test/screens.py` also checks requested pauses and active
 worker cleanup across `:restart-scripts`.
 
+`test/providers.py` replays cut-down public Crossref, zbMATH, OpenAlex and
+Open Library responses from `test/fixtures/providers/`. It checks malformed
+JSON and response envelopes, record identity, failures leaving the cache empty,
+explicit recovery, missing records and pauses without retries. Crossref DOI
+and Open Library queue tests cover batches of 20, duplicate keys, per-key cache
+records, incomplete lists and DOIs that must use the single-record endpoint.
+The fixture forbids network calls and external processes and uses temporary XDG
+paths and a private cache without a library. Fixture provenance is documented
+beside the JSON files.
+
 tmux sends keys plainly, so the tests driven through tmux never see what a
 terminal with the kitty keyboard protocol sends (ghostty, kitty). There, a
 shifted key arrives as the key plus Shift along with the text it types, and

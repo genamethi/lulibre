@@ -1,0 +1,40 @@
+{
+  "status": "ok",
+  "message-type": "work",
+  "message-version": "1.0.0",
+  "message": {
+    "publisher": "Springer Science and Business Media LLC",
+    "DOI": "10.1038/nphys1170",
+    "type": "journal-article",
+    "page": "11-12",
+    "title": [
+      "Measured measurement"
+    ],
+    "author": [
+      {
+        "given": "Markus",
+        "family": "Aspelmeyer",
+        "sequence": "first",
+        "affiliation": [],
+        "role": [
+          {
+            "vocabulary": "crossref",
+            "role": "author"
+          }
+        ]
+      }
+    ],
+    "container-title": [
+      "Nature Physics"
+    ],
+    "subtitle": [],
+    "issued": {
+      "date-parts": [
+        [
+          2009,
+          1
+        ]
+      ]
+    }
+  }
+}

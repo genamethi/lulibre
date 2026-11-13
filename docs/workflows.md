@@ -309,12 +309,20 @@ again. An answer is a source of agreement for the parses, and a parse of
 its own: it proposes, ranked beside the grammars'.
 
 Each service is asked no sooner than its pace (arXiv every 5 seconds,
-Open Library every 2, Crossref every second), arXiv forty works at a time,
+Open Library and Crossref title searches every 2, Crossref DOI every second).
+Crossref DOI and Open Library
+lookups send up to twenty identifiers per request, and arXiv sends up to forty.
+DOIs containing commas or whitespace go directly to Crossref’s single-record
+endpoint. Each returned record is cached under its own identifier,
 and a service that says it is asked too much is left alone for a while.
 Pacing and requested pauses survive quitting or restarting scripts. Processes
 sharing `path.netdb` coordinate one request at a time per service rate group;
 Crossref's DOI and title paths share a group. A paused service reports the pause
 instead of retrying automatically. Cached answers remain available during a pause.
+Malformed JSON replies, unexpected response envelopes and incomplete Crossref
+batch lists are reported as failures and are not cached as missing records.
+A valid no-match response is kept for thirty days. An explicit enrichment action
+can ask again after a failed reply; no fallback requests are sent automatically.
 Nothing is asked but on command. `contact_email`, when set, goes with each
 request; some services answer faster for it.
 

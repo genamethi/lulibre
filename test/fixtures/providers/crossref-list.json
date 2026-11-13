@@ -1,0 +1,78 @@
+{
+  "status": "ok",
+  "message-type": "work-list",
+  "message-version": "1.0.0",
+  "message": {
+    "total-results": 2,
+    "items": [
+      {
+        "publisher": "Springer Science and Business Media LLC",
+        "DOI": "10.1038/nphys1171",
+        "type": "journal-article",
+        "page": "17-18",
+        "title": [
+          "Caught in a spin"
+        ],
+        "author": [
+          {
+            "given": "Keith A.",
+            "family": "Nugent",
+            "sequence": "first",
+            "affiliation": [],
+            "role": [
+              {
+                "role": "author",
+                "vocabulary": "crossref"
+              }
+            ]
+          }
+        ],
+        "container-title": [
+          "Nature Physics"
+        ],
+        "issued": {
+          "date-parts": [
+            [
+              2009,
+              1
+            ]
+          ]
+        }
+      },
+      {
+        "publisher": "Springer Science and Business Media LLC",
+        "DOI": "10.1038/nphys1170",
+        "type": "journal-article",
+        "page": "11-12",
+        "title": [
+          "Measured measurement"
+        ],
+        "author": [
+          {
+            "given": "Markus",
+            "family": "Aspelmeyer",
+            "sequence": "first",
+            "affiliation": [],
+            "role": [
+              {
+                "vocabulary": "crossref",
+                "role": "author"
+              }
+            ]
+          }
+        ],
+        "container-title": [
+          "Nature Physics"
+        ],
+        "issued": {
+          "date-parts": [
+            [
+              2009,
+              1
+            ]
+          ]
+        }
+      }
+    ]
+  }
+}

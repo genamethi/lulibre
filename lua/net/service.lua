@@ -28,23 +28,26 @@ local function valid(how)
            field .. " must be a finite, nonnegative number")
   end
   assert(how.batch == nil or math.tointeger(how.batch) and how.batch >= 1, "batch must be a positive integer")
+  assert(how.batchable == nil or type(how.batchable) == "function", "batchable must be a function")
   assert(how.rate_group == nil or type(how.rate_group) == "string" and how.rate_group ~= "", "rate_group must be a nonempty string")
 end
 
 --- Defines a service.
 -- @tparam string name
--- @tparam table how `{ ident=, pace=, hold=, batch=, rate_group=, request=, record= }`:
+-- @tparam table how `{ ident=, pace=, hold=, batch=, batchable=, rate_group=, request=, record= }`:
 -- ident, the identifier type it is asked by ("doi", "isbn", "arxiv"), a list of
 -- them, or "title" for the book's folded title (net.keys);
 -- pace, the seconds between two requests; hold, the seconds it is left
 -- alone after it says it is asked too much; batch, the works one request
--- asks about; request(keys, mail), which returns `{ [key] = answer }` (an answer
+-- asks about; optional batchable(key), a predicate that must not wait, sends
+-- a key alone when false (for identifiers the batch endpoint cannot express);
+-- request(keys, mail), which returns `{ [key] = answer }` (an answer
 -- is the service's text, false when it has no record), or nil, the reason,
 -- and true when the service asked to be left alone (or Retry-After's seconds
 -- or HTTP-date string); rate_group, a shared pacing/hold name, defaulting to
 -- the service name; record(answer, key), the fields of the record: `{ title=,
 -- authors=, pubdate=, publisher=, series=, ... }`, as calibre names them
--- Invalid pace/hold/batch/group definitions raise. Pace and hold may be fractional.
+-- Invalid pace/hold/batch/batchable/group definitions raise. Pace and hold may be fractional.
 function M.define(name, how)
   assert(type(name) == "string" and name ~= "", "service name must be nonempty")
   valid(how)
@@ -239,7 +242,12 @@ function serve(s)
     local keys = {}
     local how = s.how
     valid(how)
-    while #s.queue > 0 and #keys < (how.batch or 1) do keys[#keys + 1] = table.remove(s.queue, 1) end
+    while #s.queue > 0 and #keys < (how.batch or 1) do
+      local can_batch = not how.batchable or how.batchable(s.queue[1])
+      if #keys > 0 and not can_batch then break end
+      keys[#keys + 1] = table.remove(s.queue, 1)
+      if not can_batch then break end
+    end
     local gate <close> = acquire(s)
     local pending = {}
     -- Another process may have populated the cache while this worker waited.
