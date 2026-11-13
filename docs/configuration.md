@@ -246,8 +246,10 @@ and each file has a `path.*` setting (above) that puts it elsewhere.
 
 - **tmux.** The mouse needs `set -g mouse on`. Copies go through
   `tmux load-buffer -w`, so they land in a tmux paste buffer and, unless
-  `set-clipboard` is `off`, in the terminal's clipboard. Page images are
-  drawn with block characters, since tmux does not pass graphics through.
+  `set-clipboard` is `off`, in the terminal's clipboard. Page images use real pixels when tmux and
+  notcurses support them, with
+  block characters as a fallback. See [Using tmux](tmux.md) for image-enabled
+  builds and terminal-response parsing.
 - **A terminal with the kitty graphics protocol** (ghostty, kitty), outside
   tmux: `blitter = "auto"` asks notcurses for real pixels. This is not
   tested yet; if it misbehaves, set `blitter = "sextant"`.
