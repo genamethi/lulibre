@@ -37,6 +37,7 @@ local trust = require "trust"
 local wit = require "wit"
 
 local M = {}
+local rerunning = {}
 local own, get = require "lulib._expose" (M) -- internal functions (expose_modules)
 
 --- What proposing goes by, taken once by the command that proposes
@@ -282,7 +283,7 @@ end
 
 -- reads what was not kept, ranks the book's values, and keeps them as its
 -- wits; how many fields have one shown
-function own.once(book, w)
+function own.once(book, w, review)
   local file = kept.file_of(book)
   local k <close> = kept.open(file and file.id, file and file.indexed)
   local text <close> = kept.reader(file)
@@ -328,7 +329,7 @@ function own.once(book, w)
     end
     if shown then n = n + 1 end
   end
-  wit.set(book, wits)
+  wit.set(book, wits, review, w.only)
   return n
 end
 
@@ -343,28 +344,57 @@ local running = {}
 -- again as it ends, with the sources as they then are.
 -- @tparam integer book
 -- @tparam table w M.settings()
-function M.propose(book, w)
-  if running[book] then
-    running[book] = "again"
+function M.propose(book, w, review)
+  review = review or wit.current()
+  if not wit.exists(review) then return 0 end
+  wit.track(book, review)
+  if not wit.context(review) then wit.context(review, w) end
+  local key = review .. ":" .. book
+  if rerunning[key] then w.only = rerunning[key] end
+  if running[key] then
+    running[key] = "again"
     return
   end
-  local _ <close> = setmetatable({}, { __close = function() running[book] = nil end })
+  local _ <close> = setmetatable({}, { __close = function() running[key] = nil end })
   local n
   repeat
-    running[book] = true
-    n = get("once")(book, w)
-  until running[book] ~= "again"
+    running[key] = true
+    n = get("once")(book, w, review)
+  until running[key] ~= "again"
   evman.post("proposed", { book = book })
   taskman.yield() -- what was kept takes no waiting: the other tasks get a turn
   return n
 end
 
--- an answer arriving re-ranks the book
-local arrived, arrived_at
+-- Each answer updates the reviews that requested this book, using their own
+-- captured settings. The currently displayed review is never the destination.
 evman.add("source_arrived", function(ev)
-  -- (many answers come in a run; what proposing goes by is taken every few seconds)
-  if not arrived or os.time() - arrived_at > 5 then arrived, arrived_at = M.settings(), os.time() end
-  M.propose(ev.book, arrived)
+  for _, review in ipairs(wit.targets(ev.book)) do
+    M.propose(ev.book, wit.context(review.id) or M.settings(), review.id)
+  end
 end)
 
+--- Regenerates changed fields using the review's original generation choices.
+function M.changed(review)
+  local fields = wit.changed(review)
+  if #fields == 0 then return 0 end
+  local settings = wit.context(review)
+  if not settings then return nil, "No generation settings were saved for this review." end
+  local bybook = {}
+  for _, f in ipairs(fields) do
+    bybook[f.book] = bybook[f.book] or {}
+    bybook[f.book][f.field] = true
+  end
+  for book, only in pairs(bybook) do
+    local key = review .. ":" .. book
+    rerunning[key] = only
+    local scope <close> = setmetatable({}, { __close = function() rerunning[key] = nil end })
+    local w = wit.context(review)
+    w.only = only
+    if settings.online then require("net").enrich_many({ book }, { titles = settings.titles, services = settings.services, review = review }) end
+    M.propose(book, w, review)
+  end
+  wit.context(review, settings)
+  return #fields
+end
 return M

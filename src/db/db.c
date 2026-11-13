@@ -134,9 +134,10 @@ static const char custom_schema[] =
  * is the first-ranked; agree and disagree name the sources that agree and
  * differ, comma-separated; start and stop, where in the file's text (its
  * txt) the value was found; review, the review it belongs to (wit.lua);
- * hidden, shown only by a deep review; decision ("accept" or "reject") and
- * edited, what the review has marked and not yet written; op, set on a
- * rewrite of the field (wit.add), which making proposals anew leaves. ---- */
+ * hidden, shown only by a deep review; decision holds rejection and edited
+ * preserves legacy edits. field_choices owns the shared accepted reference
+ * and revision; review_fields records generation baselines. Inactive candidates
+ * retain their ids and values for references and the journal. op is a rewrite. ---- */
 static const char wit_schema[] =
   "PRAGMA wit.journal_mode=WAL;"
   "CREATE TABLE IF NOT EXISTS wit.reviews(id INTEGER PRIMARY KEY, name TEXT, opened INTEGER NOT NULL DEFAULT 0);"
@@ -167,16 +168,53 @@ static const char wit_before_reviews[] =
   " SELECT id, book, field, value, source, alt, score, agree, disagree, file, start, stop, ts FROM wit.wits_old;"
   "DROP TABLE wit.wits_old;";
 
-static int wit_prepare(struct db *db, char **err) {
-  if (db_exec(db, wit_schema, err)) return -1;
+static int wit_upgrade(struct db *db, char **err) {
   sqlite3_stmt *st = NULL;
-  if (sqlite3_prepare_v2(db->h, "SELECT review FROM wit.wits LIMIT 0", -1, &st, NULL) != SQLITE_OK)
-    return db_exec(db, wit_before_reviews, err);
-  sqlite3_finalize(st);
-  if (sqlite3_prepare_v2(db->h, "SELECT op FROM wit.wits LIMIT 0", -1, &st, NULL) != SQLITE_OK)
-    return db_exec(db, "ALTER TABLE wit.wits ADD COLUMN op TEXT;", err);
-  sqlite3_finalize(st);
-  return 0;
+  if (sqlite3_prepare_v2(db->h, "SELECT review FROM wit.wits LIMIT 0", -1, &st, NULL) != SQLITE_OK) {
+    if (db_exec(db, wit_before_reviews, err)) return -1;
+  } else sqlite3_finalize(st);
+  st = NULL;
+  if (sqlite3_prepare_v2(db->h, "SELECT op FROM wit.wits LIMIT 0", -1, &st, NULL) != SQLITE_OK) {
+    if (db_exec(db, "ALTER TABLE wit.wits ADD COLUMN op TEXT;", err)) return -1;
+  } else sqlite3_finalize(st);
+  st = NULL;
+  if (sqlite3_prepare_v2(db->h, "SELECT active FROM wit.wits LIMIT 0", -1, &st, NULL) != SQLITE_OK) {
+    /* Preserve the candidate ids already referenced by the journal. Legacy
+     * conflicting marks use the most recently opened review, then newest id;
+     * all competing candidates remain available as alternatives. */
+    const char *migration =
+      "ALTER TABLE wit.wits ADD COLUMN active INTEGER NOT NULL DEFAULT 1;"
+      "CREATE TABLE wit.field_choices(book INTEGER, field TEXT, candidate INTEGER, revision INTEGER NOT NULL DEFAULT 0,"
+      " PRIMARY KEY(book,field));"
+      "INSERT INTO wit.field_choices SELECT w.book,w.field,w.id,1 FROM wit.wits w"
+      " LEFT JOIN wit.reviews r ON r.id=w.review WHERE w.decision='accept' AND w.id=("
+      " SELECT w2.id FROM wit.wits w2 LEFT JOIN wit.reviews r2 ON r2.id=w2.review"
+      " WHERE w2.book=w.book AND w2.field=w.field AND w2.decision='accept'"
+      " ORDER BY COALESCE(r2.opened,0) DESC,w2.id DESC LIMIT 1);"
+      "UPDATE wit.wits SET decision=NULL WHERE decision='accept';";
+    if (db_exec(db, migration, err)) return -1;
+  } else sqlite3_finalize(st);
+  return db_exec(db,
+    "CREATE TABLE IF NOT EXISTS wit.review_fields("
+    " review INTEGER,book INTEGER,field TEXT,live TEXT,revision INTEGER NOT NULL DEFAULT 0,"
+    " PRIMARY KEY(review,book,field));"
+    "CREATE TABLE IF NOT EXISTS wit.review_context(review INTEGER PRIMARY KEY,settings TEXT NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS wit.review_books(review INTEGER,book INTEGER,PRIMARY KEY(review,book));"
+    "INSERT OR IGNORE INTO wit.reviews(id,opened) SELECT DISTINCT review,0 FROM wit.wits WHERE active;"
+    "INSERT OR IGNORE INTO wit.review_fields(review,book,field) SELECT review,book,field FROM wit.wits WHERE active;"
+    "CREATE INDEX IF NOT EXISTS wit.wits_active ON wits(review,book,active);"
+    "CREATE INDEX IF NOT EXISTS wit.wits_field ON wits(book,field,active);", err);
+}
+
+/* Serialize the schema check with its upgrade so simultaneous processes cannot
+ * both try to migrate the same legacy file. Existing candidates are retained. */
+static int wit_prepare(struct db *db, char **err) {
+  if (db_exec(db, wit_schema, err) || db_exec(db, "BEGIN IMMEDIATE", err)) return -1;
+  if (wit_upgrade(db, err)) {
+    db_exec(db, "ROLLBACK", NULL);
+    return -1;
+  }
+  return db_exec(db, "COMMIT", err);
 }
 
 static char *side[3]; /* journal, custom, wit */

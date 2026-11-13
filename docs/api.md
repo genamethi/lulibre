@@ -347,27 +347,33 @@ read by their layouts: cover sheets,
 cataloguing blocks, copyright lines, series, journals, the title page. A grammar
 can also be a function, `fn(t, book)`, returning fields.
 
-A **wit** is a value for a book's field, with the source that gave it,
-kept until a review writes or rejects it. `:propose` makes them from the
-grammars' parses, the file's identifiers and the online records, and adds
-them to the current review; `:review` shows it. Accepting and rejecting
-only mark; `wit.write` does what is marked. A review keeps its own proposals
-and marks, and writing in one changes no other. A field is named as calibre's metadata sources name
-it: `title`, `authors`, `publisher`, `series`, `pubdate`, `tags`, and
-`identifier:TYPE` for one identifier (`identifier:isbn`, its value
-`9780387900407`), which accepting adds to the book's identifiers.
+A **wit** is an immutable candidate for a book's field, with its source and
+originating review. Reviews contribute alternatives; each book/field has one
+shared accepted reference. An empty reference follows the live library value.
+An accepted empty string instead means an intentional blank. Editing in review
+creates a manual candidate; editing elsewhere changes only the live record.
+Reranking replaces active contributions without replacing an accepted candidate.
+A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate`,
+`tags`) or `identifier:TYPE` for one identifier.
 
     local wit = require "wit"
 
 | | |
 |---|---|
-| `wit.set(book, wits [, review])` | replaces the book's wits, keeping what is marked: each `{field=, value=, source=, score=, agree=, disagree=, file=, start=, stop=, hidden=}`, a field's in rank order |
-| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep |
-| `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | mark a field's wit, or take the mark off |
-| `wit.write([review])` | waits: what is marked, as one operation, and takes it from the review: the batch and how many fields |
+| `wit.set(book, wits [, review])` | replaces active contributions, preserving accepted references: each `{field=, value=, source=, score=, agree=, disagree=, file=, start=, stop=, hidden=}`, a field's in rank order |
+| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, shared `accepted`, and `stale`; alternatives include `review` and `review_name` |
+| `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | select a shared candidate, reject a contribution, or follow the live value |
+| `wit.write([review])` | waits: writes a snapshot for the review's fields; returns batch and field count; clears only submitted revisions, preserving newer choices |
 | `wit.current()` `wit.open(review)` `wit.new([name])` `wit.name(review, name)` `wit.discard(review)` `wit.reviews()` `wit.books([{review=, deep=}])` | the reviews |
+| `wit.accepted(book, field)` | the shared accepted candidate (or nil) and monotonic revision |
+| `wit.manual(review, book, field, value)` | create and accept a manual candidate |
+| `wit.prepare(review [, books])` / `wit.prepare_from(review [, books])` | snapshot shared decisions / this review's own suggestions without writing; pass the snapshot to `wit.write` after confirmation |
+| `wit.select_review(review [, book, field, books])` | select this review's first contribution for one field or all matching fields |
+| `wit.changed(review)` / `wit.drop_changed(review)` | inspect or drop contributions whose baseline changed; dropping preserves the accepted reference |
+| `wit.context(review [, settings])` | read or replace captured generation choices as a detached table |
+| `lulib._propose.changed(review)` | regenerate only changed fields using captured choices; returns count or nil and reason if choices are unavailable |
 | `wit.prune([review])` | drops the proposals whose value the record now holds |
-| `lulib._propose.propose(book, w)` | waits: rank the book's values, reading only what was not kept, and keep them in the current review; `w` is `lulib._propose.settings()` |
+| `lulib._propose.propose(book, w [, review])` | waits: rank the book's values, reading only what was not kept, and keep them in the captured review; `w` is `lulib._propose.settings()` |
 | `lulib._ids` | a file's identifiers, and which are its own: `in_text`, `in_metadata`, `in_name`, `of`, `book`; `finders`, what finds them, each kept apart: add yours and only it runs |
 | `lulib._check` | how much of a value is on a file's pages, and whether a record is this book: `count`, `share`, `title`, `length`, `record`, `title_match`, `titles_agree`, `phrase`, `headline`, `minor` |
 | `lulib._kept` | what was worked out from a file, kept while the file is as it was read |

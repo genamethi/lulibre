@@ -91,6 +91,7 @@ M.list = {
 -- @tparam {integer,...} ids
 -- @tparam[opt] table o passed to the value function
 function M.run(name, ids, o)
+  local review = wit.current()
   local rw, n = M.list[name], 0
   o = o or {}
   for _, book in ipairs(ids) do
@@ -99,7 +100,7 @@ function M.run(name, ids, o)
     if value ~= "" then
       local to = rw.value(value, book, o)
       if to and to ~= value then
-        wit.add(book, { field = field, value = to, source = name })
+        wit.add(book, { field = field, value = to, source = name }, review)
         n = n + 1
       end
     end

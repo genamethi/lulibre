@@ -172,11 +172,15 @@ In review, one row per field:
 | Key | |
 |---|---|
 | `a` | mark the value shown accepted |
-| `e` | edit it, then mark it accepted |
+| `e` | edit the shared accepted value (or live value), then accept the manual entry |
 | `r` | mark it rejected: the field keeps its value |
 | `u` | take the mark off |
 | `Space` | show the next alternative |
-| `w` | write what is marked |
+| `w` | confirm and write shared field decisions for this review's fields |
+| `W` | confirm and write this review's own suggestions |
+| `f` / `F` | select this review's suggestion for the field / all fields in scope |
+| `c` | drop contributions flagged “Current value changed since review.” |
+| `C` | regenerate changed fields using the original generation choices |
 | `z` | show or hide what the review otherwise doesn't |
 | `s` | name the review |
 | `o` | open another review |
@@ -187,10 +191,23 @@ In review, one row per field:
 | `p` | drop the proposals whose value the record now holds (`review_prune` does so by itself) |
 | `q` | close |
 
-A review stays as it is until you write or discard it: closing it, or quitting,
-keeps its proposals and marks. `:propose` adds to the current one. Writing in
-one review leaves the others' proposals alone; the Record column always shows
-what the record holds now.
+Reviews keep their own contributions and generation choices. The Live column
+shows the library value, Accepted shows the shared pending choice, and Proposed
+shows the suggestion being inspected. Space cycles alternatives contributed by
+all reviews, with their origins shown. Accepting in one review updates the shared
+choice seen in every other review. Background suggestions do not replace it.
+
+Writing asks `(y/N)`; only `y` submits the captured values. A newer choice made
+while a write waits remains pending. A manual edit outside review changes the
+live value without selecting a proposal. Dropping a review or stale contribution
+preserves any accepted candidate originating there.
+
+“Current value changed since review.” flags a changed live value or accepted
+reference. `review_changed` controls opening behavior: `keep` (default) retains
+and flags contributions, `drop` drops stale contributions, and `rerun` regenerates
+affected fields with the original choices. The `c` and `C` actions remain available.
+Older reviews without saved generation choices report that they cannot rerun;
+their contributions and accepted choices remain available.
 
 Writing is an operation like any other, and `u` in the list puts it back.
 Every decision, rejections too, goes into the journal with the parse that made

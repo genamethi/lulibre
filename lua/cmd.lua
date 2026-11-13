@@ -38,7 +38,9 @@ end
 --- :propose [filter]: proposals for the books, for :review.
 function M.propose(ids)
   local w <const> = propose.settings()
-  local books, fields = tally(ids, function(id) return propose.propose(id, w) end)
+  local review <const> = require("wit").current()
+  require("wit").context(review, w)
+  local books, fields = tally(ids, function(id) return propose.propose(id, w, review) end)
   print(("proposals for %d fields of %d books"):format(fields, books))
 end
 

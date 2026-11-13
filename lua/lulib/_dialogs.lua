@@ -22,6 +22,9 @@ end
 -- would ask of which services (nothing is asked to find this out), then
 -- lets you choose the services, then runs.
 function M.enrich(ids)
+  local wit = require "wit"
+  local review = wit.current()
+  local w = propose.settings()
   if #ids == 0 then return uiman.notify("no book selected", "error") end
   local net = require "net"
   local service = require "net.service"
@@ -60,17 +63,20 @@ function M.enrich(ids)
     },
   }
   if not did then return end
+  w.online, w.titles = did == "online", v.titles
   if did == "online" then
     local chosen = {}
     for _, name in ipairs(names) do chosen[name] = v["s_" .. name] end
     for _, name in ipairs(names) do
       if net.services[name].how.ident == "title" then chosen[name] = v.titles end
     end
-    net.enrich_many(ids, { titles = v.titles, services = chosen })
+    w.services = chosen
+    wit.context(review, w)
+    net.enrich_many(ids, { titles = v.titles, services = chosen, review = review })
   end
-  local w <const> = propose.settings()
-  for _, book in ipairs(ids) do propose.propose(book, w) end
-  require("lulib._review").open(ids)
+  wit.context(review, w)
+  for _, book in ipairs(ids) do propose.propose(book, w, review) end
+  require("lulib._review").open(ids, { review = review })
 end
 
 --- Makes one change to every selected book: add or remove a subject, or
@@ -259,27 +265,30 @@ function M.propose_review(selected)
     end
   end
   if not any then return uiman.notify("no field is ticked", "error") end
+  local review <const> = wit.current()
   local w = propose.settings()
+  w.online, w.titles = v.online, v.titles
   w.only = only
   w.min = v.floor
   if v.over == 2 then w.over = 2 elseif v.over == 3 then w.over = w.min end
   if v.fresh then w.decided = {} end
+  wit.context(review, w)
   if v.online then
     local net = require "net"
     uiman.progress(("asking about %d books"):format(#ids))
-    net.enrich_many(ids, { titles = v.titles })
+    net.enrich_many(ids, { titles = v.titles, review = review })
     uiman.progress(nil)
   end
   local fields_n = 0
   for i, book in ipairs(ids) do
     if i % 20 == 0 then uiman.progress(("proposing %d/%d"):format(i, #ids)) end
-    fields_n = fields_n + (propose.propose(book, w) or 0)
+    fields_n = fields_n + (propose.propose(book, w, review) or 0)
   end
   uiman.progress(nil)
   local marked = 0
   if v.accept > 0 then
     for _, book in ipairs(ids) do
-      for _, f in ipairs(wit.get(book)) do
+      for _, f in ipairs(wit.get(book, { review = review })) do
         local a = f.alts[1]
         if (a.score or 0) >= v.accept and (wit.now(book, f.field) or "") == "" then
           wit.accept(a.id)
@@ -293,7 +302,7 @@ function M.propose_review(selected)
   end
   uiman.notify(("%s for %s%s"):format(plural(fields_n, "proposal"), plural(#ids, "book"),
                                       marked > 0 and (", %d marked accepted"):format(marked) or ""))
-  if did == "review" then require("lulib._review").open(ids) end
+  if did == "review" then require("lulib._review").open(ids, { review = review }) end
 end
 
 return M

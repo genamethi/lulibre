@@ -6,6 +6,11 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Changed reviews to share one accepted choice per book and field while retaining each review's contributions and provenance. Manual edits in review create shared pending candidates; edits elsewhere affect the live record.
+- Added confirmed writes, selecting and writing this review's suggestions, changed-value indicators, and dropping or regenerating stale contributions using saved generation choices.
+- Fixed pending choices and newly generated contributions being removed by completion of an older write. Captured review destinations survive switching views; cancelled enrichment children settle their parent.
+- Migrated saved marks to shared choices without deleting alternatives. Conflicting old marks select the most recently opened review, then newest candidate, because old databases did not record acceptance order.
+
 - Removed internal design-document references from the generated Lua API documentation.
 
 - Added a tmux guide covering image-enabled builds and notcurses startup parsing.

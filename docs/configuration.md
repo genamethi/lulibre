@@ -254,3 +254,10 @@ and each file has a `path.*` setting (above) that puts it elsewhere.
   tmux: `blitter = "auto"` asks notcurses for real pixels. This is not
   tested yet; if it misbehaves, set `blitter = "sextant"`.
 - **Over ssh**, outside tmux, copies use OSC 52, which the terminal must allow.
+
+### Changed review values
+
+`review_changed` is `keep` by default: reopening a review flags changed live
+values or shared accepted choices. Set it to `drop` to remove stale contributions,
+or `rerun` to regenerate affected fields using the review's captured choices.
+Both operations are also available as review actions (`c` and `C` by default).
