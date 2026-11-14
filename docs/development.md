@@ -108,6 +108,9 @@ does not copy to the system clipboard.
 `test/datasets.py` checks the shell and Make dataset entry points without a
 library: listing, blank/EOF selection, argument validation, paths with spaces,
 relative cache paths, adoption into a fresh directory and failed operations.
+Adoption checks include dated filenames, non-regular sources, staged replacement
+failures preserving old files/links, cleanup and an existing link remaining
+readable while its replacement is staged.
 Fetch operations are mocked and external process/network calls are forbidden
 by the fixture. The test uses temporary XDG/config paths and requires no downloads.
 

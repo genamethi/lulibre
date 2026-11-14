@@ -1,7 +1,6 @@
 --- Fetches and finds the databases kept on this machine, so that lulibre can look
--- books up without asking any service (:datasets). They live beside the index's
--- online answers. A file there may be a link to one kept elsewhere; fetching then
--- renews the file the link points to.
+-- books up without asking any service (:datasets). Files live beside `path.netdb`.
+-- A linked dataset may be stored elsewhere; fetching renews the link's target.
 --
 -- @library lulib._datasets
 local luv = require "luv"
@@ -210,10 +209,16 @@ function M.fetch(ds, o)
 end
 
 --- Uses a file fetched by other means, linked in under the name its dataset uses.
--- @treturn table|nil the dataset and the name, or nil and why
+-- Replaces the canonical link atomically; failure leaves the existing dataset
+-- in place. The source must be a regular file. No data is copied or fetched.
+-- @tparam string path source file, resolved before filename recognition
+-- @treturn table|nil the dataset when linked, or nil on failure
+-- @treturn string canonical filename on success, or a failure message
 function M.adopt(path)
   local real = luv.fs_realpath(path)
-  if not real or not luv.fs_stat(real) then return nil, ("there is no file %s"):format(path) end
+  local stat = real and luv.fs_stat(real)
+  if not stat then return nil, ("there is no file %s"):format(path) end
+  if stat.type ~= "file" then return nil, ("%s is not a regular file"):format(path) end
   local base = real:match("[^/]+$")
   for _, ds in ipairs(M.list) do
     for _, f in ipairs(ds.files) do
@@ -223,8 +228,19 @@ function M.adopt(path)
           if not made then return nil, why end
           local link = M.dir() .. "/" .. f.name
           if real == (luv.fs_realpath(link) or "") then return ds, f.name end
-          luv.fs_unlink(link)
-          local ok, err = luv.fs_symlink(real, link)
+          -- Stage on the destination filesystem so rename is atomic. A private
+          -- temporary directory keeps concurrent adoptions' links separate.
+          -- https://docs.libuv.org/en/v1.x/fs.html#c.uv_fs_rename
+          local staging, err = luv.fs_mkdtemp(M.dir() .. "/.lulibre-adopt-XXXXXX")
+          if not staging then return nil, ("%s could not be staged: %s"):format(base, tostring(err)) end
+          local temporary = staging .. "/dataset"
+          local cleanup <close> = setmetatable({}, { __close = function()
+            luv.fs_unlink(temporary)
+            luv.fs_rmdir(staging)
+          end })
+          local ok
+          ok, err = luv.fs_symlink(real, temporary)
+          if ok then ok, err = luv.fs_rename(temporary, link) end
           if not ok then return nil, ("%s could not be linked into %s: %s"):format(base, M.dir(), tostring(err)) end
           return ds, f.name
         end

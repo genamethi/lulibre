@@ -304,6 +304,34 @@ or EOF fetches nothing. This command needs no calibre library.
 beside `path.netdb`; it does not copy the data. Failed downloads or adoptions
 return a nonzero status, including when other requested operations succeeded.
 
+### Reuse existing datasets
+
+Run `lulibre datasets add` with the files you already downloaded, including dated
+Open Library dumps. Adoption recognizes the source file's name and links the
+file under the standard name beside `path.netdb`. No download or copy is needed:
+
+    lulibre datasets add "/srv/metadata/arxiv-metadata-oai-snapshot.json"
+    lulibre datasets add "/srv/metadata/ol_dump_editions_2026-11-01.txt.gz" "/srv/metadata/ol_dump_authors_2026-11-01.txt.gz"
+    lulibre datasets list
+
+Use the same `path.netdb` setting for adoption and lookups. For a different cache
+location, set it in configuration or pass `-o path.netdb=/path/to/net.db` before
+`datasets`. Files elsewhere are used after explicit adoption; lulibre does not
+search neighbouring directories or choose among dated copies. If the source is
+moved or removed, adopt its new path again. An existing link remains available
+until its replacement succeeds; a failed adoption preserves the previous file
+or link. Directories and other non-regular files are rejected.
+
+For arXiv, prefer `arxiv-metadata-oai-snapshot.json` when available: the snapshot
+includes DOI and submission dates. Derived `arxiv.json` or `arxiv.zip` files are
+also supported, with fewer fields. For Open Library, adopt both the editions and
+authors dumps to resolve author names. Availability and age come from the linked
+files and their modification times, rather than inspection of the source's
+publication date. Adoption does not refresh a dataset. Downloads happen only
+through an explicit fetch; `--force` requests a refresh even when a file is fresh.
+
+### Cached answers and service limits
+
 Each answer is kept in `path.netdb`, and a kept answer is not asked for
 again. An answer is a source of agreement for the parses, and a parse of
 its own: it proposes, ranked beside the grammars'.
