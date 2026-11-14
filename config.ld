@@ -18,6 +18,7 @@ file = {
 	"lua/net/init.lua",
 	"lua/net/service.lua",
 	"lua/net/services.lua",
+	"lua/net/_arxiv.lua",
 	"lua/net/datasets.lua",
 	-- lulibre's own: the packaged grammar and commands, and the internal
 	-- modules (lulib._name)

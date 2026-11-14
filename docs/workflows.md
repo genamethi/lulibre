@@ -319,8 +319,13 @@ Pacing and requested pauses survive quitting or restarting scripts. Processes
 sharing `path.netdb` coordinate one request at a time per service rate group;
 Crossref's DOI and title paths share a group. A paused service reports the pause
 instead of retrying automatically. Cached answers remain available during a pause.
-Malformed JSON replies, unexpected response envelopes and incomplete Crossref
-batch lists are reported as failures and are not cached as missing records.
+Malformed JSON/XML replies, arXiv error feeds, unexpected identifiers and
+incomplete batch lists are reported as failures and are not cached as missing
+records. arXiv checks Atom namespaces and result counts before caching any entry;
+only a complete feed can establish that an identifier was not found.
+Online arXiv lookups need the `luaexpat` rock (`lxp`) for the Lua version used by
+lulibre. Install runtime rocks with `make rocks` and configure `mod_tree` for a
+user-level tree. A missing parser is reported before sending a request.
 A valid no-match response is kept for thirty days. An explicit enrichment action
 can ask again after a failed reply; no fallback requests are sent automatically.
 Nothing is asked but on command. `contact_email`, when set, goes with each
