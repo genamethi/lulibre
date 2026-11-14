@@ -107,6 +107,10 @@ end
 -- (lulibre run), the rows are printed, their cells two spaces apart.
 -- @tparam[opt] function o.key stable unique string key for an item
 -- @tparam[opt] function o.revision semantic content stamp in addition to cells
+-- @tparam[opt] function o.cursor after each publication, return a logical item key
+-- to select; nil preserves the current selection and viewport
+-- @tparam[opt] function o.on_open called once after initial publication and band
+-- setup, before waiting for actions; also called when focusing an existing panel
 -- Evidence reads run separately; changed displayed content invalidates queued
 -- actions. Selection and viewport are preserved on the UI thread at delivery.
 -- Global utility bindings remain available unless claimed by the panel.
@@ -173,7 +177,7 @@ function M.list(o)
   end
   if o.band then spec.moves = true end
   local p <close> = uiman.panel(spec)
-  if not p then return end
+  if not p then if o.on_open then o.on_open() end; return end
   local band <close> = o.band and uiman.panel {
     title = o.band.title or "", screen = o.screen, view = o.band.view, focus = false,
     columns = o.band.columns or { { "", 12 }, { "", 0 } }, rows = {},
@@ -205,6 +209,8 @@ function M.list(o)
   end
   local function publish(display)
     p:update { rows = display, title = type(title) == "function" and title() or title, detail = band }
+    local key = o.cursor and o.cursor()
+    if key and bykey[key] then p:cursor(bykey[key].row); p:send("<Move>") end
   end
   for k, v in pairs(o.refresh or {}) do
     local kind, fn = k, v
@@ -215,6 +221,7 @@ function M.list(o)
     end)
   end
   publish(initial)
+  if o.on_open then o.on_open() end
   while true do
     local action, i, value, displayed = p:wait()
     if not action then break end

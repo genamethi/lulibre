@@ -40,6 +40,12 @@ function M.propose(ids)
   local w <const> = propose.settings()
   local review <const> = require("wit").current()
   require("wit").context(review, w)
+  if not lulib.headless then
+    local generation = require "lulib._generation"
+    local operation = generation.new(ids, w, review)
+    return require("lulib._review").open(nil, { review = review, operation = operation,
+      on_open = function() generation.start(operation) end })
+  end
   local books, fields = tally(ids, function(id) return propose.propose(id, w, review) end)
   print(("proposals for %d fields of %d books"):format(fields, books))
 end

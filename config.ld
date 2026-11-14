@@ -25,6 +25,7 @@ file = {
 	"lua/exprman/_pages.lua",
 	"lua/cmd.lua",
 	"lua/lulib/_propose.lua",
+	"lua/lulib/_generation.lua",
 	"lua/lulib/_rank.lua",
 	"lua/lulib/_sources.lua",
 	"lua/lulib/_kept.lua",

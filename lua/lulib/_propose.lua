@@ -181,7 +181,7 @@ function M.rows(ranked, srcs, w, decided)
     else
       local need = get("holds")(field, now) and w.over or w.min
       for i, a in ipairs(list) do
-        a.hidden = a.hide or i > w.values or (a.score or 0) < need
+        a.hidden = a.hide or (not w.append and i > w.values) or (a.score or 0) < need
       end
     end
   end
@@ -324,11 +324,16 @@ function own.once(book, w, review)
     for _, a in ipairs(list) do
       a.field, a.file = field, file and file.id
       shown = shown or not a.hidden
+      if w.evidence then
+        check.count(field, a.value, k, text)
+        local live = wit.now(book, field)
+        if live and live ~= "" then check.count(field, live, k, text) end
+      end
       wits[#wits + 1] = a
     end
     if shown then n = n + 1 end
   end
-  wit.set(book, wits, review, w.only)
+  if w.append then wit.extend(book, wits, review) else wit.set(book, wits, review, w.only) end
   return n
 end
 
@@ -370,7 +375,9 @@ end
 -- captured settings. The currently displayed review is never the destination.
 evman.add("source_arrived", function(ev)
   for _, review in ipairs(wit.targets(ev.book)) do
-    M.propose(ev.book, wit.context(review.id) or M.settings(), review.id)
+    if not require("lulib._generation").source(review.id, ev.book) then
+      M.propose(ev.book, wit.context(review.id) or M.settings(), review.id)
+    end
   end
 end)
 

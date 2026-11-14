@@ -121,6 +121,16 @@ processes, cancelled workers and failure-versus-missing cache entries. No real
 service is contacted. `test/screens.py` also checks requested pauses and active
 worker cleanup across `:restart-scripts`.
 
+`test/generation.py` checks local-first operations with private libraries and
+canned sources: one-group prefetch, on-request admission, one dataset scan per
+captured scope, deferred online requests, preserved candidate ids and decisions,
+captured settings/review destinations, cancellation and replacement operations.
+External processes and network requests are forbidden. `test/screens.py` shares
+`test/review_fixture.lua` with browser proof and drives the real proposal command:
+the panel opens before blocked preparation, late witnesses preserve selection,
+Space reaches appended alternatives, and expansion restores the live-field
+cursor while the next group is added on request. All state is temporary.
+
 `test/providers.py` replays cut-down public Crossref, zbMATH, OpenAlex and
 Open Library responses from `test/fixtures/providers/`. It checks malformed
 JSON and response envelopes, record identity, failures leaving the cache empty,

@@ -71,12 +71,11 @@ function M.enrich(ids)
       if net.services[name].how.ident == "title" then chosen[name] = v.titles end
     end
     w.services = chosen
-    wit.context(review, w)
-    net.enrich_many(ids, { titles = v.titles, services = chosen, review = review })
   end
-  wit.context(review, w)
-  for _, book in ipairs(ids) do propose.propose(book, w, review) end
-  require("lulib._review").open(ids, { review = review })
+  local generation = require "lulib._generation"
+  local operation = generation.new(ids, w, review)
+  require("lulib._review").open(nil, { review = review, operation = operation,
+    on_open = function() generation.start(operation) end })
 end
 
 --- Makes one change to every selected book: add or remove a subject, or
@@ -272,37 +271,12 @@ function M.propose_review(selected)
   w.min = v.floor
   if v.over == 2 then w.over = 2 elseif v.over == 3 then w.over = w.min end
   if v.fresh then w.decided = {} end
-  wit.context(review, w)
-  if v.online then
-    local net = require "net"
-    uiman.progress(("asking about %d books"):format(#ids))
-    net.enrich_many(ids, { titles = v.titles, review = review })
-    uiman.progress(nil)
-  end
-  local fields_n = 0
-  for i, book in ipairs(ids) do
-    if i % 20 == 0 then uiman.progress(("proposing %d/%d"):format(i, #ids)) end
-    fields_n = fields_n + (propose.propose(book, w, review) or 0)
-  end
-  uiman.progress(nil)
-  local marked = 0
-  if v.accept > 0 then
-    for _, book in ipairs(ids) do
-      for _, f in ipairs(wit.get(book, { review = review })) do
-        local a = f.alts[1]
-        if (a.score or 0) >= v.accept and (wit.now(book, f.field) or "") == "" then
-          wit.accept(a.id)
-          marked = marked + 1
-        end
-      end
-    end
-  end
-  if fields_n == 0 then
-    return uiman.notify(("nothing to propose for %s: the sources agree with what is there"):format(plural(#ids, "book")))
-  end
-  uiman.notify(("%s for %s%s"):format(plural(fields_n, "proposal"), plural(#ids, "book"),
-                                      marked > 0 and (", %d marked accepted"):format(marked) or ""))
-  if did == "review" then require("lulib._review").open(ids, { review = review }) end
+  local generation = require "lulib._generation"
+  local operation = generation.new(ids, w, review, { all = did ~= "review", accept = v.accept })
+  if did == "review" then
+    require("lulib._review").open(nil, { review = review, operation = operation,
+      on_open = function() generation.start(operation) end })
+  else generation.start(operation) end
 end
 
 return M

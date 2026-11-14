@@ -149,6 +149,12 @@ end
 -- @tparam {integer,...} ids
 -- @tparam[opt] table o `{ titles=, offline=, services= }`: offline, only what's on
 -- this machine; services, only these, as a set of names
+-- @tparam[opt] integer o.review captured review destination
+-- @tparam[opt] table o.keys captured lookup keys by book; avoids rediscovery
+-- @tparam[opt] boolean o.skip_datasets skip scans already completed for this scope
+-- @tparam[opt] function o.on_keys called with book and selected lookup keys
+-- @tparam[opt] function o.on_result called with service, key, answer, error and
+-- cached flag; false answers mean missing records, nil with error means failure
 -- @treturn integer how many books had a new answer
 -- @treturn integer how many new answers
 function M.enrich_many(ids, o)
@@ -159,8 +165,10 @@ function M.enrich_many(ids, o)
   for _, book in ipairs(ids) do wit.track(book, review) end
   local wanted, of = {}, {} -- per service, its keys, and per key the books
   for _, book in ipairs(ids) do
-    for _, k in ipairs(M.keys(book, nil, o)) do
+    local selected = {}
+    for _, k in ipairs(o.keys and o.keys[book] or M.keys(book, nil, o)) do
       if not o.services or o.services[k.service] then
+        selected[#selected + 1] = k
         wanted[k.service] = wanted[k.service] or {}
         table.insert(wanted[k.service], k.key)
         of[k.service] = of[k.service] or {}
@@ -168,10 +176,13 @@ function M.enrich_many(ids, o)
         table.insert(of[k.service][k.key], book)
       end
     end
+    if o.on_keys then o.on_keys(book, selected) end
+    taskman.yield()
   end
   local books, answers = {}, 0
   local function arrived(name)
-    return function(key, answer)
+    return function(key, answer, why)
+      if o.on_result then o.on_result(name, key, answer, why, false) end
       if answer then
         answers = answers + 1
         for _, book in ipairs(of[name][key] or {}) do
@@ -181,12 +192,23 @@ function M.enrich_many(ids, o)
       end
     end
   end
+  -- Cached outcomes settle progress too; ask_all only calls back for new ones.
+  if o.on_result then
+    for name, keys in pairs(wanted) do
+      local seen = {}
+      for _, key in ipairs(keys) do
+        local answer = not seen[key] and service.kept(name, key)
+        if answer ~= nil and not seen[key] then o.on_result(name, key, answer, nil, true) end
+        seen[key] = true
+      end
+    end
+  end
   -- what's on this machine first: what it has needs no asking
   local covered = {}
   for name, keys in pairs(wanted) do
     local how = service.services[name].how
     if how.covers then
-      service.ask_all(name, keys, arrived(name))
+      if not o.skip_datasets then service.ask_all(name, keys, arrived(name)) end
       for _, key in ipairs(keys) do
         if service.kept(name, key) then
           covered[how.covers] = covered[how.covers] or {}
