@@ -8,9 +8,9 @@
  * booleans, numbers, strings and tables of them; a function crosses as a
  * reference in the main lua_State's registry (an integer), which the
  * function on the other side keeps or releases. */
-#include <stdlib.h>
-#include <stdio.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <lua.h>
@@ -241,8 +241,8 @@ int ui_ask(lua_State *L, lua_CFunction fn, const char *name) {
   c->args = pack(L, 1, &c->nargs, &len, 0);
   int base = lua_gettop(L);
   char reason[96];
-  snprintf(reason,sizeof reason,"interface: %s",name);
-  c->task = sched_begin_wait(L,reason);
+  snprintf(reason, sizeof reason, "interface: %s", name);
+  c->task = sched_begin_wait(L, reason);
   queue_post(LOOP_UI, run, c);
   return lua_yieldk(L, 0, (lua_KContext)base, ask_k);
 }

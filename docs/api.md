@@ -384,7 +384,7 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `lulib._generation.book_status(review, book)` | detached pending/failed/cancelled flags for a book, including local work, lookups and reranking |
 | `lulib._generation.status(review)` / `summary(review)` | detached per-book readiness snapshot / lightweight progress sentence; nil without a session operation |
 | `lulib._generation.get(review)` / `source(review, book)` | internal live operation / route a source update using its captured settings; get returns mutable Lua-owned state |
-| `lulib._dialogs.review_sources(review)` | choose individual local datasets and online services for the review, then retrieve selected sources |
+| `lulib._dialogs.review_sources(review)` | choose metadata sources; returns `{services=, online=, titles=}` or nil on cancellation |
 | `lulib._ids` | a file's identifiers, and which are its own: `in_text`, `in_metadata`, `in_name`, `of`, `book`; `finders`, what finds them, each kept apart: add yours and only it runs |
 | `lulib._check` | how much of a value is on a file's pages, and whether a record is this book: `count`, `share`, `title`, `length`, `record`, `title_match`, `titles_agree`, `phrase`, `headline`, `minor` |
 | `lulib._kept` | what was worked out from a file, kept while the file is as it was read |
@@ -585,13 +585,14 @@ single keys; otherwise the keys of `actions` are claimed automatically.
 | `fields` | the fields a form shows, in order; by default every one, by name |
 | `edit(field, value, record)` | takes a field edited by the screen's action `edit`; nil and why refuses it |
 
-In Review, editing a field offers its displayed proposal alternatives first,
-then values used by related books and common library values. `Tab` inserts the
-highlighted value; list fields use their normal separator (` & ` for authors,
-`, ` for tags, identifiers and languages). Suggestions read the current index
-and already loaded proposal rows; opening the editor does not extract files or
-start proposal requests. The direct `:edit` form writes Library fields, so it
-is available only in the Library workspace.
+In Review, editing a field offers its displayed proposal alternatives. For
+authors, tags, publisher and series, related-book and library values follow,
+most used first. `Tab` inserts the highlighted value; lists complete one item
+after their separator (` & ` for authors, `, ` for tags, identifiers and
+languages). Suggestions read the current index and already loaded proposals;
+opening the editor does not extract files or start proposal requests. The direct
+`:edit` form edits the focused book’s live fields, including when opened from
+Review. These edits leave the shared accepted choice intact.
 
 ## Tasks, processes, indexing: taskman, utils
 

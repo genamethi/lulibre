@@ -28,18 +28,18 @@ static int l_spawn(lua_State *L) {
 }
 
 static int l_spawn_named(lua_State *L) {
-  const char *name=luaL_checkstring(L,1);
-  luaL_argcheck(L,*name,1,"task name must not be empty");
-  luaL_checktype(L,2,LUA_TFUNCTION);
-  lua_remove(L,1);
-  lua_pushinteger(L,sched_spawn_named(L,lua_gettop(L)-1,name));
+  const char *name = luaL_checkstring(L, 1);
+  luaL_argcheck(L, *name, 1, "task name must not be empty");
+  luaL_checktype(L, 2, LUA_TFUNCTION);
+  lua_remove(L, 1);
+  lua_pushinteger(L, sched_spawn_named(L, lua_gettop(L) - 1, name));
   return 1;
 }
 
 static int l_name(lua_State *L) {
-  const char *name=luaL_optstring(L,1,NULL);
-  if (name) luaL_argcheck(L,*name,1,"task name must not be empty");
-  lua_pushstring(L,sched_name(L,name));
+  const char *name = luaL_optstring(L, 1, NULL);
+  if (name) luaL_argcheck(L, *name, 1, "task name must not be empty");
+  lua_pushstring(L, sched_name(L, name));
   return 1;
 }
 
@@ -83,9 +83,9 @@ static int l_sleep(lua_State *L) {
   int timed = !lua_isnoneornil(L, 1);
   lua_Number ms = timed ? luaL_checknumber(L, 1) : 0;
   int id = sched_current_id(L);
-  const char *reason=luaL_optstring(L,2,timed ? "timer" : "explicit wake");
-  luaL_argcheck(L,ms>=0 && ms<1e15,1,"milliseconds must be finite and nonnegative");
-  struct task *t = sched_begin_wait(L,reason);
+  const char *reason = luaL_optstring(L, 2, timed ? "timer" : "explicit wake");
+  luaL_argcheck(L, ms >= 0 && ms < 1e15, 1, "milliseconds must be finite and nonnegative");
+  struct task *t = sched_begin_wait(L, reason);
   struct sleeper *s = xcalloc(1, sizeof *s);
   s->task = t;
   s->id = id;
@@ -93,7 +93,7 @@ static int l_sleep(lua_State *L) {
   s->next = sleepers;
   sleepers = s;
   if (timed) {
-    sched_wait_deadline(t,(long long)ms);
+    sched_wait_deadline(t, (long long)ms);
     uv_timer_init(lapi_loop(L), &s->timer);
     s->timer.data = s;
     uv_timer_start(&s->timer, sleeper_cb, ms > 0 ? (uint64_t)ms : 0, 0);
@@ -124,7 +124,7 @@ static int l_yield(lua_State *L) {
 }
 
 static int l_tasks(lua_State *L) {
-  sched_push_tasks(L,lua_toboolean(L,1));
+  sched_push_tasks(L, lua_toboolean(L, 1));
   return 1;
 }
 
@@ -142,10 +142,16 @@ void l_job_close(void) {
 
 void l_job_open(lua_State *L) {
   static const luaL_Reg fns[] = {
-    {"spawn_named", l_spawn_named}, {"name", l_name},
-    {"spawn", l_spawn}, {"sleep", l_sleep},   {"yield", l_yield}, {"wake", l_wake},
-    {"self", l_self},   {"tasks", l_tasks}, {"cancel", l_cancel},
-    {NULL, NULL},
+      {"spawn_named", l_spawn_named},
+      {"name", l_name},
+      {"spawn", l_spawn},
+      {"sleep", l_sleep},
+      {"yield", l_yield},
+      {"wake", l_wake},
+      {"self", l_self},
+      {"tasks", l_tasks},
+      {"cancel", l_cancel},
+      {NULL, NULL},
   };
   luaL_setfuncs(L, fns, 0);
 }

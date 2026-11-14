@@ -139,7 +139,8 @@ cleared revisions. A synthetic 2,004-field review checks that membership/candida
 with book chunks, not fields. Live values still use the native field reader,
 with one read per displayed field in each build. It also exercises saved-review loading, unseen
 arrivals, acknowledgements, pending status, live/proposed identifier rows and all four expansion policies.
-`test/completion.py` checks proposal-first ordering, deduplication, common library values and list separators on a private library.
+`test/completion.py` checks proposal ordering, item deduplication, related values,
+library values beyond the first 128 entries and list separators on a private library.
 Indexed evidence fixtures check page passages, explicit source spans, author/year
 normalization, empty/missing values and cache invalidation after a changed index
 timestamp. File timestamps are refreshed after reindexing; explicit additional-source
@@ -347,9 +348,10 @@ again after closing; they never retain a window node across tree removal.
 
 ## Threads
 
-Task diagnostics belong to the Lua scheduler. Each transition publishes one
-detached fixed-size task record; the UI retains active records and at most 128
-terminal records. It never requests Lua state synchronously for `:tasks`.
+Task diagnostics belong to the Lua scheduler. Each update carries one task
+record; id 0 resets the UI cache. The UI keeps active records separately from
+a ring of 128 completed records. It never requests Lua state synchronously
+for `:tasks`.
 Running id/time are read through the existing atomic observer. The scheduler
 keeps its own bounded history for `taskman.tasks(true)`. Restart publishes a
 reset before new task records, so reused task ids cannot retain old history.
