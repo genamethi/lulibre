@@ -101,43 +101,41 @@ void lapi_report(struct app *app, int level, const char *msg) {
  * shows it at once, since a task that runs reads no message. */
 static struct sched_task_info *tasks_seen;
 static int ntasks_seen, tasks_capacity;
+static struct sched_task_info tasks_recent[SCHED_HISTORY];
+static int ntasks_recent, tasks_recent_next;
 
 static void tasks_arrived(struct app *app, void *arg) {
-  struct sched_task_list *update=arg;
-  if (update->reset) {
-    free(tasks_seen);tasks_seen=NULL;ntasks_seen=tasks_capacity=0;
-  }
-  for (int n=0;n<update->n;n++) {
-    struct sched_task_info *info=&update->task[n];
-    int i=0;
-    while (i<ntasks_seen && tasks_seen[i].id!=info->id) i++;
-    if (i==ntasks_seen) {
-      if (ntasks_seen==tasks_capacity) {
-        tasks_capacity=tasks_capacity ? tasks_capacity*2 : 32;
-        tasks_seen=xrealloc(tasks_seen,(size_t)tasks_capacity*sizeof *tasks_seen);
-      }
-      ntasks_seen++;
-    }
-    tasks_seen[i]=*info;
+  struct sched_task_info *info = arg;
+  if (!info->id) {
+    free(tasks_seen);
+    tasks_seen = NULL;
+    ntasks_seen = tasks_capacity = ntasks_recent = tasks_recent_next = 0;
+  } else {
+    int i = 0;
+    while (i < ntasks_seen && tasks_seen[i].id != info->id)
+      i++;
     if (info->finished_ms) {
-      int count=0,oldest=-1;
-      for (int j=0;j<ntasks_seen;j++) if (tasks_seen[j].finished_ms) {
-        count++;
-        if (oldest<0 || tasks_seen[j].finished_ms<tasks_seen[oldest].finished_ms ||
-            (tasks_seen[j].finished_ms==tasks_seen[oldest].finished_ms && tasks_seen[j].id<tasks_seen[oldest].id)) oldest=j;
+      if (i < ntasks_seen) tasks_seen[i] = tasks_seen[--ntasks_seen];
+      tasks_recent[tasks_recent_next] = *info;
+      tasks_recent_next = (tasks_recent_next + 1) % SCHED_HISTORY;
+      if (ntasks_recent < SCHED_HISTORY) ntasks_recent++;
+    } else {
+      if (i == ntasks_seen) {
+        if (ntasks_seen == tasks_capacity) {
+          tasks_capacity = tasks_capacity ? tasks_capacity * 2 : 32;
+          tasks_seen = xrealloc(tasks_seen, (size_t)tasks_capacity * sizeof *tasks_seen);
+        }
+        ntasks_seen++;
       }
-      if (count>SCHED_HISTORY) {
-        memmove(tasks_seen+oldest,tasks_seen+oldest+1,(size_t)(ntasks_seen-oldest-1)*sizeof *tasks_seen);
-        ntasks_seen--;
-      }
+      tasks_seen[i] = *info;
     }
   }
-  free(update);
+  free(info);
   if (app->tui) tui_dirty(app->tui);
 }
 
-void lapi_tasks_changed(struct app *app, struct sched_task_list *list) {
-  queue_post(LOOP_UI, tasks_arrived, list);
+void lapi_tasks_changed(struct app *app, struct sched_task_info *info) {
+  queue_post(LOOP_UI, tasks_arrived, info);
 }
 
 /* Most of what follows touches the interface, so it runs there (design
@@ -1150,36 +1148,48 @@ static int l_log(lua_State *L) {
   return 0;
 }
 
+static void task_line(sbuf *out, const struct sched_task_info *info, int running, long long now) {
+  char state[32];
+  if (info->finished_ms)
+    snprintf(state, sizeof state, "%s", sched_state_name(info->state));
+  else if (info->cancelled)
+    snprintf(state, sizeof state, "cancelling");
+  else if (info->id == running)
+    snprintf(state, sizeof state, "running %.1fs", sched_running_ms() / 1000.0);
+  else
+    snprintf(state, sizeof state, "%s", sched_state_name(info->state));
+  long long age = (info->finished_ms ? info->finished_ms : now) - info->created_ms;
+  sb_printf(out, "  %-4d %-6d %-14s %7.1fs  %s\n", info->id, info->parent, state, age / 1000.0, info->name);
+  if (*info->reason) {
+    sb_printf(out, "                             Waiting for %s", info->reason);
+    if (info->deadline_ms)
+      sb_printf(out, " (%.1fs remaining)", (info->deadline_ms > now ? info->deadline_ms - now : 0) / 1000.0);
+    sb_puts(out, "\n");
+  }
+  if (*info->error) sb_printf(out, "                             %s\n", info->error);
+}
+
 static void c_tasks(struct tui *t, const char *args) {
-  sbuf out=SBUF_INIT;
-  int running=sched_running_id(), history=!strcmp(args,"history"), active=0;
-  long long now=(long long)(uv_hrtime()/1000000);
-  sb_puts(&out,"  ID   Parent State          Age       Task / wait reason\n");
-  for (int pass=0;pass<(history ? 2 : 1);pass++) {
-    if (pass) sb_puts(&out,"\nRECENT TASKS (last 128 completions)\n");
-    for (int i=0;i<ntasks_seen;i++) {
-      struct sched_task_info *info=&tasks_seen[i];
-      if (!!info->finished_ms!=pass) continue;
-      char state[32];
-      if (pass) snprintf(state,sizeof state,"%s",sched_state_name(info->state));
-      else if (info->cancelled) snprintf(state,sizeof state,"cancelling");
-      else if (info->id==running) snprintf(state,sizeof state,"running %.1fs",sched_running_ms()/1000.0);
-      else snprintf(state,sizeof state,"%s",sched_state_name(info->state));
-      long long age=(info->finished_ms ? info->finished_ms : now)-info->created_ms;
-      sb_printf(&out,"  %-4d %-6d %-14s %7.1fs  %s\n",info->id,info->parent,state,age/1000.0,info->name);
-      if (!pass) active++;
-      if (*info->reason) {
-        sb_printf(&out,"                             Waiting for %s",info->reason);
-        if (info->deadline_ms) sb_printf(&out," (%.1fs remaining)",
-          (info->deadline_ms>now ? info->deadline_ms-now : 0)/1000.0);
-        sb_puts(&out,"\n");
-      }
-      if (*info->error) sb_printf(&out,"                             %s\n",info->error);
+  if (*args && strcmp(args, "history")) {
+    tui_msg(t, 1, "Use :tasks or :tasks history");
+    return;
+  }
+  sbuf out = SBUF_INIT;
+  int running = sched_running_id();
+  long long now = (long long)(uv_hrtime() / 1000000);
+  sb_puts(&out, "  ID   Parent State          Age       Task / wait reason\n");
+  for (int i = 0; i < ntasks_seen; i++)
+    task_line(&out, &tasks_seen[i], running, now);
+  if (!ntasks_seen) sb_puts(&out, "\nNo active tasks.\n");
+  if (*args) {
+    sb_puts(&out, "\nRECENT TASKS\n");
+    for (int i = 0; i < ntasks_recent; i++) {
+      int at = (tasks_recent_next - 1 - i + SCHED_HISTORY) % SCHED_HISTORY;
+      task_line(&out, &tasks_recent[at], 0, now);
     }
   }
-  if (!active) sb_puts(&out,"\nNo active tasks.\n");
-  sb_puts(&out,"\n:cancel ID stops one; :cancel all stops every active task.\n:tasks history includes recent completed, failed and cancelled tasks.\n");
-  tui_pager(t,"tasks",out.s);
+  sb_puts(&out, "\n:cancel ID stops one task; :cancel all stops every active task.\n");
+  tui_pager(t, "tasks", out.s);
   sb_free(&out);
 }
 

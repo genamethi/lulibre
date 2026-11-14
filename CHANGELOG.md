@@ -6,9 +6,9 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
-- Restored Review field completions from displayed proposals, related books and common library values, with list-aware separators. Direct `:edit` writes now stay in Library and use a focused Library panel book instead of hidden marks.
-
-- Added named tasks, parent ids, accurate runnable/waiting state, wait reasons and timer deadlines. Task inspection uses incremental owner-published snapshots and remains available while Lua is busy. Added bounded recent completion/failure/cancellation history and release-level lifecycle logging for explicitly named tasks; proposal phases and metadata workers now have meaningful names.
+- Restored Review field completion from proposals, related books and library values. List fields complete individual items, and uncommon library values remain available.
+- Direct `:edit` writes target the focused panel book and preserve the shared accepted choice.
+- Added task names, parent ids, wait reasons, deadlines and recent results to `:tasks`. Inspection works while Lua is busy. Named tasks log their start and result; proposal phases and metadata workers identify their work.
 
 - Restored Review Enter editing, c clearing and reject hints. Enforced Library command ownership at execution and prompt entry, including rebound commands and Library pickers.
 - Restored focus to the dialog's opening pane after closing a docked dialog; navigation and inherited Review actions no longer diverge after choosing sources.

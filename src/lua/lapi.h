@@ -48,8 +48,8 @@ struct uv_loop_s *lapi_loop(struct lua_State *L);
 void lapi_report(struct app *app, int level, const char *msg);
 /* The set of tasks changed: the list goes to the interface, for :tasks and
  * its indicator. */
-struct sched_task_list;
-void lapi_tasks_changed(struct app *app, struct sched_task_list *list); /* takes list */
+struct sched_task_info;
+void lapi_tasks_changed(struct app *app, struct sched_task_info *info); /* takes info; id 0 resets */
 
 /* Load and start a script as a task. args are passed as `...`. Returns the
  * task id, or 0 with *err set. On the thread that owns the Lua state. */

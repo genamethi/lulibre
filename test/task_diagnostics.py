@@ -18,6 +18,20 @@ local function find(id,history)
   for _,t in ipairs(taskman.tasks(history)) do if t.id==id then return t end end
 end
 local parent=taskman.self()
+local nested=coroutine.wrap(function()
+  assert(taskman.name())
+  return taskman.spawn_named('nested child',function() end)
+end)()
+assert(find(nested).parent==parent)
+local cleanup_child
+local closing=taskman.spawn_named('closing task',function()
+  local guard <close> = setmetatable({}, {__close=function()
+    assert(taskman.name()=='closing task')
+    cleanup_child=taskman.spawn(function() end)
+  end})
+end)
+taskman.sleep(10)
+assert(find(cleanup_child,true).parent==closing)
 assert(find(parent).state=='running')
 local value
 local a=taskman.spawn_named('diagnostic worker',function(x,y)

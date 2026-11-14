@@ -94,12 +94,6 @@ struct sched_task_info {
   long long created_ms, changed_ms, finished_ms, deadline_ms;
   char name[64], reason[96], error[160];
 };
-/* Incremental owner-published updates; reset clears the receiver on restart. */
-struct sched_task_list {
-  int n, reset;
-  struct sched_task_info task[];
-};
-
 /* Push detached active task diagnostics; history also includes the last 128 outcomes. */
 void sched_push_tasks(struct lua_State *L, int history);
 const char *sched_name(struct lua_State *L, const char *name);
