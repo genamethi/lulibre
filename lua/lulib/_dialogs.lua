@@ -272,7 +272,7 @@ function M.propose_review(selected)
   if v.over == 2 then w.over = 2 elseif v.over == 3 then w.over = w.min end
   if v.fresh then w.decided = {} end
   local generation = require "lulib._generation"
-  local operation = generation.new(ids, w, review, { all = did ~= "review", accept = v.accept })
+  local operation = generation.new(ids, w, review, { accept = v.accept })
   if did == "review" then
     require("lulib._review").open(nil, { review = review, operation = operation,
       on_open = function() generation.start(operation) end })

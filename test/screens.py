@@ -212,6 +212,16 @@ end)
 cmdman.create("demoreview", function() note("review named|" .. tostring(require("wit").reviews()[1].name)) end)
 ''')
     f.write('dofile(' + repr(os.path.join(here, 'review_fixture.lua')) + ')\n')
+    f.write(r'''cmdman.create("demofilterrefresh", function()
+  local reads = 0
+  uiman.list { screen = "demolist", title = "filtered refresh",
+    items = function() reads = reads + 1; return { "one" } end,
+    refresh = { proposed = function() note("refresh skipped|" .. reads); return false end },
+    on_open = function() evman.post("proposed", {}) end,
+  }
+  note("filtered reads|" .. reads)
+end)
+''')
 env = dict(os.environ, TERM="xterm-256color", LULIBRE_LOG=log, XDG_CONFIG_HOME=t + "/config",
            XDG_DATA_HOME=t + "/data", XDG_STATE_HOME=t + "/state", SCREENS_OUT=out)
 os.makedirs(os.path.join(t, "sync"))
@@ -395,6 +405,9 @@ asleep = [l for l in open(out).read().splitlines() if l.startswith("asleep|")] i
 keys(":lua note('stale|' .. tostring(taskman.wake(%s)))\r" % (asleep[0].split("|")[1] if asleep else "0"), 0.6)
 keys(":screenhold second\r", 0.5)
 keys(":screenactive retry\r", 0.5)
+# Unrelated background traffic does not reread a list.
+keys(":demofilterrefresh\r", 0.5)
+keys("q", 0.4)
 # A real :propose path opens review before a deliberately blocked local pass.
 keys(":reviewfixture\r", 0.8)
 keys(":reviewfixturestate\r", 0.4)
@@ -404,18 +417,29 @@ keys("j", 0.3)             # first book's title, below its heading
 keys("a", 0.4)
 keys("x", 0.4)             # expanding retains the title cursor
 keys("v", 0.3)
+# Collapse to the header before a first publisher proposal arrives.
+keys("\x1bx", 0.4)
+keys("\x1bx", 0.4)
 keys(":allowsources\r", 0.8)
+keys("v", 0.3)
+keys("\x1bx", 0.4)
 keys("v", 0.3)             # a later witness increments the count, not selection
 keys(" ", 0.4)
 keys("v", 0.3)
-keys("G", 0.3)             # second book's authors
+keys("x", 0.4)             # show all first-book fields
+keys("G", 0.3)             # second book's publisher
 keys("x", 0.4)
 keys("G", 0.3)             # expanded second book's last live field
 keys("v", 0.3)
 keys("x", 0.4)             # collapse to the book heading
 keys("x", 0.4)             # expand and restore the last field
 keys("v", 0.3)
-keys("]", 0.5)             # add the prepared third book on request
+keys("\x1bX", 0.4)        # proposed fields for every loaded book
+keys("v", 0.3)
+keys("\x1bX", 0.4)        # collapse every loaded book
+keys("v", 0.3)
+keys("\x1bX", 0.4)
+keys("]", 0.5)             # load the third saved result on request
 keys(":reviewfixturestate\r", 0.4)
 keys("d", 0.4)
 keys("y\r", 0.4)
@@ -498,13 +522,18 @@ check("review shows its own suggestion beside a shared accepted value", "shared 
 check("f selects this review's contribution everywhere", "shared accepted|Shared Beta" in got)
 check("W requires confirmation and writes this review's suggestion once", got.count("stored|1|Shared Beta") == 1)
 check("write completion returns the shared field to live", "shared accepted|live" in got)
+check("refresh callbacks can suppress unrelated list rebuilds", "refresh skipped|1" in got and "filtered reads|1" in got)
 check("local-first review opens while local preparation is blocked", "local review|2|0|0|live" in got)
-check("local preparation stays one group ahead", "local review|2|3|1|live" in got)
+check("proposal work completes independently of review loading", "local review|2|3|1|live" in got)
 check("expanding retains the selected title", "live row|1|title|Local Title 1|1|1" in got)
 check("late witnesses append without changing the displayed choice", "live row|1|title|Local Title 1|1|2" in got)
 check("Space reaches the appended offline witness", "live row|1|title|Later Title 1|2|2" in got)
 check("collapse and expansion remember the live field cursor", got.count("live row|2|languages||1|1") == 2)
 check("the next group is added on request without another dataset scan", "local review|3|3|1|Local Title 1" in got)
+check("a collapsed header exposes late proposal counts and unseen fields", "header row|1|4|3|3|false|closed" in got)
+check("Alt-X switches all loaded books between proposed fields and collapsed headers", "header row|2|4|3|3|false|proposals" in got
+      and "header row|2|4|3|3|false|closed" in got)
+check("book headers expose pending background work", "header state|1|0|0|0|true|proposals" in got)
 check("discarding a review cancels its proposal operation", "local generation cancelled|true" in got)
 
 if fails:

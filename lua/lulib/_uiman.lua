@@ -86,7 +86,8 @@ end
 function own.act(fn, ...)
   local ok, r, why = pcall(fn, ...)
   if not ok then uiman.notify(tostring(r), "error")
-  elseif r == nil and why then uiman.notify(tostring(why), "error") end
+  elseif r == nil and why then uiman.notify(tostring(why), "error")
+  else return r end
 end
 
 --- Shows a sequence, one item to a row, and waits until it is closed.
@@ -103,7 +104,8 @@ end
 -- band: `{ view=, title=, columns=, rows = function(item, i) }`, a view of the
 -- screen (scrnman.create's views) that says more of the item under the cursor;
 -- refresh: event kinds that read the items again, as a list, or
--- `{ [kind] = function(ev) }` to run first. Without the interface
+-- `{ [kind] = function(ev) }` to run first; returning false suppresses an
+-- unrelated refresh. Without the interface
 -- (lulibre run), the rows are printed, their cells two spaces apart.
 -- @tparam[opt] function o.key stable unique string key for an item
 -- @tparam[opt] function o.revision semantic content stamp in addition to cells
@@ -111,6 +113,8 @@ end
 -- to select; nil preserves the current selection and viewport
 -- @tparam[opt] function o.on_open called once after initial publication and band
 -- setup, before waiting for actions; also called when focusing an existing panel
+-- @tparam[opt] function o.on_select called with the selected item and row on a
+-- move/update; return true to republish changes such as acknowledged arrivals
 -- Evidence reads run separately; changed displayed content invalidates queued
 -- actions. Selection and viewport are preserved on the UI thread at delivery.
 -- Global utility bindings remain available unless claimed by the panel.
@@ -216,7 +220,7 @@ function M.list(o)
     local kind, fn = k, v
     if type(k) == "number" then kind, fn = v, nil end
     ids[#ids + 1] = evman.add(kind, function(ev)
-      if fn then get("act")(fn, ev) end
+      if fn and get("act")(fn, ev) == false then return end
       p:send("<Refresh>")
     end)
   end
@@ -228,7 +232,13 @@ function M.list(o)
     local entry = displayed and displayed.key and bykey[displayed.key]
     local current = entry and entry.revision == displayed.revision
     if action == "<Move>" or action == "<Update>" then
-      if current then about(entry, displayed.key) end
+      if current then
+        if o.on_select and o.on_select(entry.item, entry.row) then
+          items = get("read")(o.items)
+          publish(rows())
+        end
+        about(entry, displayed.key)
+      end
     else
       local fn = (o.actions or {})[action]
       if fn then

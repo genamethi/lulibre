@@ -4,8 +4,25 @@ local propose, wit = require "lulib._propose", require "wit"
 local generation, net, service = require "lulib._generation", require "net", require "net.service"
 local local_allowed, sources_allowed, review, scans = false, false, nil, 0
 local view = require "lulib._review"
+for _, action in ipairs{"expand","expand_all","expand_proposals","expand_proposals_all"} do
+  local fn = view.actions[action]
+  view.actions[action] = function(e, alt, state)
+    note("expansion action|" .. action .. "|" .. tostring(e.book) .. "|" .. tostring(state.expanded[e.book]))
+    return fn(e, alt, state)
+  end
+end
+local current_list, list = nil, uiman.list
+uiman.list = function(o)
+  if o.screen == "review" then current_list = o end
+  return list(o)
+end
 table.insert(view.screen.actions, { "inspect_fixture", "v", "record the displayed field for the fixture" })
+view.whole.inspect_fixture = true
 view.actions.inspect_fixture = function(e, alt)
+  if not alt then
+    note(("header row|%d|%d|%d|%d|%s|%s"):format(e.book,e.proposals,e.fields,e.new_proposals,tostring(e.pending),e.mode))
+    return true
+  end
   note(("live row|%d|%s|%s|%d|%d"):format(e.book,e.field,alt.value,e.i,#e.alts))
   return true
 end
@@ -16,7 +33,12 @@ cmdman.create("reviewfixturestate", function()
   if not review then return end
   local run = generation.get(review)
   local choice = wit.accepted(1, "title")
-  note(("local review|%d|%d|%d|%s"):format(#run.visible, run.prepared, scans, choice and choice.value or "live"))
+  local heads = {}
+  for _, e in ipairs(current_list.items()) do if e.head then heads[#heads+1]=e end end
+  note(("local review|%d|%d|%d|%s"):format(#heads, run.prepared, scans, choice and choice.value or "live"))
+  for _, e in ipairs(heads) do
+    note(("header state|%d|%d|%d|%d|%s|%s"):format(e.book,e.proposals,e.fields,e.new_proposals,tostring(e.pending),e.mode))
+  end
   note("local generation cancelled|" .. tostring(run.cancelled or false))
 end)
 cmdman.create("reviewfixture", function()
@@ -26,6 +48,8 @@ cmdman.create("reviewfixture", function()
   review = wit.new("Local-first fixture")
   local_allowed, sources_allowed, scans = false, false, 0
   setman.set("propose_batch", 2)
+  setman.set("review_batch", 2)
+  setman.set("review_expand", "proposals")
   service.define("fixture-source", { ident="test", covers="fixture-network", pace=0, batch=100,
     request=function(keys)
       scans = scans + 1

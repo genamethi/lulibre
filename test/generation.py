@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local-first operations, bounded groups and late witnesses, with private fixtures."""
+"""Local-first operations, independent review loading and late witnesses, with private fixtures."""
 import os
 from pathlib import Path
 import subprocess
@@ -49,8 +49,8 @@ assert(run.settings.decided[3].title.no)
 settings.min=0.9
 assert(run.settings.min==0.4)
 generation.start(run)
-wait(function() return run.prepared==4 and scans==1 end)
-assert(#run.visible==2 and run.requested==2)
+wait(function() return run.prepared==7 and scans==1 end)
+assert(run.size==2 and #run.ids==7)
 assert(not next(remote),"network ran before dataset scan completed")
 local aid=wit.get(1,{review=a})[1].proposed.id
 wit.accept(aid)
@@ -60,25 +60,18 @@ wait(function() return run.sources_done and remote[2] end)
 wait(function() return #wit.get(1,{review=a})[1].alts==2 end)
 assert(scans==1)
 assert(not remote[1],"covered identifier was fetched online")
-assert(not remote[3],"unrequested group fetched online")
-assert(#wit.get(5,{review=a})==0,"local preparation exceeded one group ahead")
+wait(function() return remote[7] end) -- request admission is independent of review loading
+assert(#wit.get(5,{review=a})>0,"local preparation was blocked by review loading")
 local field=wit.get(1,{review=a})[1]
 assert(field.proposed.id==aid and field.alts[1].id==aid)
 assert(field.accepted.id==aid)
 assert(field.alts[2].value=="Later 1")
 assert(#wit.get(1,{review=b})==0,"results were redirected to the displayed review")
 setman.set("propose_batch",5)
-assert(generation.more(a)==2,"captured group size changed")
-wait(function() return run.prepared==6 and remote[4] end)
-assert(#run.visible==4 and not remote[5])
-assert(scans==1,"dataset was scanned again for another review group")
-assert(generation.more(a)==2)
-wait(function() return run.prepared==7 and remote[6] end)
-assert(generation.more(a)==1)
-wait(function() return remote[7] end)
-assert(generation.more(a)==0)
+assert(run.size==2,"captured proposal group size changed")
+assert(scans==1,"dataset was scanned again")
 local status=generation.status(a)
-assert(status.total==7 and status.prepared==7 and status.visible==7)
+assert(status.total==7 and status.prepared==7)
 status.books[1].local_ready=false
 assert(run.books[1].local_ready,"status exposed mutable operation state")
 -- A later pass keeps ids/ranks and the baseline from before a live-value change.
@@ -92,11 +85,10 @@ assert(after.accepted.id==aid)
 wit.now=original
 -- Cancelled operations stop their own producers; a replacement captures new choices.
 generation.cancel(a)
-assert(generation.more(a)==0)
 local next_run=generation.new({1,2},{min=0.7,online=false},a)
 generation.start(next_run)
 wait(function() return next_run.local_done and next_run.sources_done end)
-assert(next_run.settings.min==0.7 and next_run.requested==2)
+assert(next_run.settings.min==0.7 and #next_run.ids==2)
 generation.cancel(a)
 print("local-first operation passed")
 '''

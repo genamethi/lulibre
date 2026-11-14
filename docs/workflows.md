@@ -123,21 +123,34 @@ another pane pastes the same way.
 ## Proposals and review: `gp`, `gr`
 
 `gp` (`:propose`) opens review immediately, then reads the selected files for
-local proposals. The first group contains up to `propose_batch` books (25 by
-default). Press `]` to add the next group; earlier rows remain in place. Local
-preparation stays at most one group ahead. Press `gr` (`:review`) to reopen the
-review after closing it. Closing review lets preparation continue; press `S`
-in review to stop generation.
+local proposals. Review initially loads up to `review_batch` books (25 by
+default). Press `]` to load another group; earlier rows remain in place. This
+also applies when reopening saved results with `gr` (`:review`). Saved reviews
+keep the existing filter to books with visible proposals; an active operation
+also keeps headings for books still being prepared. Proposal work
+continues independently of which groups are loaded, yielding between books.
+Closing review lets generation continue; press `S` in review to stop it.
+Actions over the review view, including selecting or writing its suggestions,
+apply to the loaded books. Further groups remain available through `]`.
 
-After the first local group is ready, cached answers and datasets on this
-machine contribute more choices. Each dataset is scanned once for the captured
-selection, rather than once per group. Online lookups, when enabled, cover only
-groups already requested. Late suggestions append to Space's alternatives and
-increase the Choice count without changing the displayed or accepted choice.
-The progress row distinguishes local preparation from pending source lookups
-and reports failures. Generation keeps the original book order, review and
-settings even if another review is opened. Progress and pending group requests
-last for the current script session; saved contributions and decisions persist.
+After the first local work group (`propose_batch`, also 25 by default), cached
+answers and datasets on this machine contribute more choices. Each dataset is
+scanned once for the captured selection, rather than once per review group.
+Online services, when enabled, use their own request batching and pacing.
+Late suggestions append to Space's alternatives without changing the displayed
+or accepted choice. Generation retains the original scope, review and settings
+when another review is opened. Operation progress lasts for the current script
+session; saved contributions and decisions persist.
+
+Each book heading shows **n proposals over m fields**, counting the candidate
+choices available in the current view. `⟳` means local preparation, source
+lookups or reranking are pending; `!` signals a failure. `✦ n new in m fields`
+identifies arrivals in fields not yet visited, including collapsed or offscreen
+fields. Visiting a field acknowledges its currently available arrivals. Initial
+saved suggestions are not marked new; markers belong to the open view. Counts
+and status appear before the book title so long titles cannot hide them.
+The same readiness indicator covers `E` (additional sources), including after
+closing and reopening review. `S` stops that work as well as proposal generation.
 
 A proposal comes from a **parse**: a grammar's reading of the file, or an
 online record. A grammar is a pattern over the text that knows where a
@@ -204,8 +217,9 @@ In review, one row per field:
 | `A` | add books to it, by a filter |
 | `E` | ask the online services about its books |
 | `p` | drop the proposals whose value the record now holds (`review_prune` does so by itself) |
-| `x` / `X` | expand or collapse this book / all visible books, including fields with only live values |
-| `]` | add the next group of selected books |
+| `x` / `X` | expand or collapse all fields for this book / all loaded books |
+| `Alt+x` / `Alt+X` | expand or collapse only proposed fields for this book / all loaded books |
+| `]` | load the next group of review books |
 | `S` | stop this review's proposal generation |
 | `q` | close |
 
@@ -216,8 +230,9 @@ all reviews, with their origins shown. Accepting in one review updates the share
 choice seen in every other review. Background suggestions do not replace it.
 
 Rows keep their book and field identities as sources arrive. Expanding preserves
-the selected field and scroll position; collapsing a live-only field selects its
-book heading, and expanding restores that field. The Choice column shows the
+the selected field and scroll position; collapsing selects its
+book heading, and expanding restores that field when available. `review_expand`
+selects automatic behavior: `never`, `all`, `proposals` (default), or `arrival`. The Choice column shows the
 displayed alternative's position and total. Badges describe cached page evidence:
 `●` all proposed words found, `◐` some words, `○` no words, `=` full coverage for
 both proposed and live values, `✗` full coverage only for the live value, and `·`

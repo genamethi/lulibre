@@ -6,7 +6,11 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
-- Opened interactive proposal review before local preparation. Review admits 25 books by default (`propose_batch`), adds the next group on request, and prepares at most one group ahead. Dataset scans cover the captured selection once; online lookups cover requested groups. Review progress reports local and source readiness, with cancellation independent of closing the panel.
+- Bulk-loaded review memberships, candidates and shared choices instead of querying each field separately. Saved and active reviews load configurable groups (`review_batch`, default 25); proposal work and provider request batches proceed independently. Reused evidence caches and live values while constructing rows.
+- Fixed Alt bindings with legacy terminal escape codes and preserved shifted Alt letter case.
+- Added book-heading proposal/field counts, pending-source indicators and unvisited-arrival counts. Added Alt+x/Alt+X for proposed-field expansion and `review_expand` policies `never`, `all`, `proposals` and `arrival`, preserving selection and manual expansion choices.
+
+- Opened interactive proposal review before local preparation. Dataset scans cover the captured selection once. Review progress reports local and source readiness, with cancellation independent of closing the panel.
 - Kept book/field rows and displayed alternatives stable as sources arrive. Late witnesses append without replacing accepted choices; expansion includes live fields and remembers the cursor. Restored page-evidence badges and added a separate alternative counter alongside confidence and review provenance.
 
 - Made dataset adoption replace its canonical link atomically. Staging, symlink or rename failures leave the existing dataset intact, and non-regular sources are rejected. Documented reuse of existing and dated downloads, cache locations and freshness behavior without automatic directory discovery.
