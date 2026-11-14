@@ -10,6 +10,7 @@ platforms = ["linux-64", "linux-aarch64", "osx-64", "osx-arm64"]
 lua = "5.5.*"
 luarocks = ">=3.13"
 cmake = "*"
+expat = "*"
 
 [feature.rocks.tasks]
 rocks = { cmd = 'make rocks ROCKS="--tree $CONDA_PREFIX"', description = "install the Lua rocks lulibre needs into the pixi environment" }

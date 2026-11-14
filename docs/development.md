@@ -126,7 +126,14 @@ and Open Library queue tests cover batches of 20, duplicate keys, per-key cache
 records, incomplete lists and DOIs that must use the single-record endpoint.
 The fixture forbids network calls and external processes and uses temporary XDG
 paths and a private cache without a library. Fixture provenance is documented
-beside the JSON files.
+beside the fixture files. arXiv Atom tests check namespaces, CDATA and numeric
+entities, complete empty feeds, API error entries, malformed XML, counts,
+versioned identifiers, self-contained cached entries and legacy fragments.
+Parser availability is checked before requests, and parser cleanup is checked
+on success, XML errors and callback errors. LuaExpat (`luaexpat`, module `lxp`)
+must be on the configured Lua's C-module path. For user-level rocks, run tests
+with LuaRocks' environment paths or an appropriate `LUA_CPATH_5_5`/`LUA_CPATH_5_4`;
+`--clean` fixtures intentionally do not read the user's `mod_tree` setting.
 
 tmux sends keys plainly, so the tests driven through tmux never see what a
 terminal with the kitty keyboard protocol sends (ghostty, kitty). There, a

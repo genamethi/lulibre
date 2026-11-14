@@ -6,6 +6,9 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Validated arXiv Atom responses with LuaExpat before caching: malformed XML, error feeds, incomplete result lists and unexpected identifiers remain retryable failures. Cached entries carry their namespaces, and versioned/unversioned identifiers, numeric entities and CDATA are read consistently. Legacy cached fragments remain readable.
+- Added the `luaexpat` runtime rock for online arXiv parsing. Its absence is reported before sending a request; other metadata services remain available.
+
 - Restored Crossref DOI and Open Library requests in batches of up to 20 identifiers, with separate cache records for each key. Crossref DOIs containing commas or whitespace use the single-record endpoint directly; incomplete or inconsistent batch replies are rejected without fallback requests.
 - Validated JSON metadata replies before caching them. Broken Crossref title and zbMATH responses no longer become missing records, and mismatched identities, invalid envelopes and unreadable records remain retryable failures. Genuine missing-record responses and provider pauses retain their existing behavior.
 

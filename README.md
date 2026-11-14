@@ -41,8 +41,14 @@ At run time:
 | changing the library | calibre's `calibredb` |
 | OCR | `tesseract` |
 | looking books up (`:enrich`) | the `dkjson` rock |
+| online arXiv lookups | the `luaexpat` rock (module `lxp`, built for the same Lua version as lulibre); Expat development files when building the rock |
 | scripts (`expr`, grammars) | the `lpeg` rock |
 | `:propose`, `:enrich`, `:lua` | the `penlight` rock |
+
+`make rocks` installs the Lua runtime dependencies. For a user-level LuaRocks
+installation, set `mod_tree` to that tree (usually `~/.luarocks`) in your
+configuration, or use LuaRocks' Lua paths in the environment. C modules must be
+built for the Lua version shown by `lulibre -V`.
 
 `pixi.toml` provides the run-time dependencies through [pixi](https://pixi.sh).
 

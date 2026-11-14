@@ -413,41 +413,26 @@ service.define("openlibrary", {
   end,
 })
 
-local function xml_text(s)
-  return stringx.strip((s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&quot;", '"'):gsub("&apos;", "'"):gsub("&amp;", "&")
-    :gsub("%s+", " ")))
-end
-
 --- What a dump's reader needs of the readers here.
 service.openlibrary_fields = function(b) return M_openlibrary_fields(b) end
 
+-- https://info.arxiv.org/help/api/tou.html (single connection, three-second minimum)
 service.define("arxiv", {
   ident = "arxiv", pace = 5, hold = 1800, batch = 40,
   request = function(keys, mail)
-    local url = "https://export.arxiv.org/api/query?max_results=" .. #keys .. "&id_list=" .. table.concat(keys, ",")
+    local reader = require "net._arxiv"
+    local available, why = reader.available()
+    if not available then return nil, why end
+    local encoded = {}
+    for i, key in ipairs(keys) do encoded[i] = encode(key) end
+    local url = "https://export.arxiv.org/api/query?max_results=" .. #keys .. "&id_list=" .. table.concat(encoded, ",")
     local body, code, retry = net().get(url, mail)
     if not body then return nil, code end
+    -- An HTTP error on the query endpoint cannot establish missing identifiers.
+    if code == 404 then return nil, "HTTP 404 from arXiv query API" end
     local answer, err, hold = status(body, code, retry)
     if answer == nil then return nil, err, hold end
-    local out = {}
-    for entry in (answer or ""):gmatch("<entry>(.-)</entry>") do
-      local id = entry:match("<id>[^<]*/abs/([^<]-)v?%d*</id>")
-      if id then out[id] = "<entry>" .. entry .. "</entry>" end
-    end
-    return out
+    return reader.lookup(answer, keys)
   end,
-  record = function(answer)
-    local authors = {}
-    for name in answer:gmatch("<author>%s*<name>(.-)</name>") do authors[#authors + 1] = xml_text(name) end
-    local detex = require "lulib._detex"
-    for i, name in ipairs(authors) do authors[i] = detex.plain(name) end
-    local class = answer:match('<arxiv:primary_category[^>]-term="([^"]+)"')
-    return {
-      title = (detex.plain(xml_text(answer:match("<title>(.-)</title>") or ""))),
-      authors = #authors > 0 and table.concat(authors, " & ") or nil,
-      pubdate = answer:match("<published>(%d%d%d%d%-%d%d%-%d%d)") or answer:match("<published>(%d%d%d%d)"),
-      tags = class and require("lulib._taxonomy").from_arxiv(class) or nil,
-      pages = tonumber(answer:match("<arxiv:comment[^>]*>.-(%d+)%s+pages")),
-    }
-  end,
+  record = function(answer) return require("net._arxiv").record(answer) end,
 })
