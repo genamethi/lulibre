@@ -160,12 +160,32 @@ static void on_event(struct panel *p, const char *key, int row, const char *valu
 }
 
 static void c_edit(struct tui *t, const char *args) {
+  /* This form writes directly to the library. Review edits belong to the
+   * review's shared field decision and must not silently write Library marks. */
+  if (t->workspace != 0) {
+    tui_library_context(t, "edit");
+    return;
+  }
+  struct panel *owner = panel_view_owner(t);
+  if (!owner && !tui_library_context(t, "edit")) return;
   if (!t->app->library) {
     tui_msg(t, 1, "no library is open");
     return;
   }
   int n;
-  sqlite3_int64 *ids = rows_selection(t, &n);
+  sqlite3_int64 book = 0;
+  sqlite3_int64 *ids;
+  if (owner) {
+    if (!panel_points_at(owner, &book) || !book) {
+      tui_msg(t, 1, "no book under the panel cursor to edit");
+      return;
+    }
+    n = 1;
+    ids = xmalloc(sizeof *ids);
+    ids[0] = book;
+  } else {
+    ids = rows_selection(t, &n);
+  }
   if (!n) {
     free(ids);
     tui_msg(t, 1, "no book to edit");

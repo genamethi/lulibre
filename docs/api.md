@@ -363,6 +363,8 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `wit.extend(book, wits [, review])` | append late contributions, deduplicating by value and provenance; existing candidate ids, ranks, accepted choices and baselines remain intact |
 | `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, shared `accepted`, `current`, and `stale`; alternatives include `review` and `review_name` |
 | `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | select a shared candidate, reject a contribution, or follow the live value |
+| `wit.accept_many(candidates [, review])` `wit.reject_many(candidates [, review])` | accept or reject a captured group of candidate rows in one transaction; neither writes to calibre |
+| `wit.filter_sources(review, allowed)` | retire contributions from unselected metadata sources while preserving accepted references |
 | `wit.write([review])` | waits: writes a snapshot for the review's fields; returns batch and field count; clears only submitted revisions, preserving newer choices |
 | `wit.current()` `wit.open(review)` `wit.new([name])` `wit.name(review, name)` `wit.discard(review)` `wit.reviews()` `wit.books([{review=, deep=}])` | the reviews |
 | `wit.all([{review=, deep=, books=, now=}])` | bulk field state keyed by book plus book order; books restricts reads in captured order, in chunks of at most 400; now(book, field) optionally supplies a live-value reader |
@@ -382,6 +384,7 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `lulib._generation.book_status(review, book)` | detached pending/failed/cancelled flags for a book, including local work, lookups and reranking |
 | `lulib._generation.status(review)` / `summary(review)` | detached per-book readiness snapshot / lightweight progress sentence; nil without a session operation |
 | `lulib._generation.get(review)` / `source(review, book)` | internal live operation / route a source update using its captured settings; get returns mutable Lua-owned state |
+| `lulib._dialogs.review_sources(review)` | choose individual local datasets and online services for the review, then retrieve selected sources |
 | `lulib._ids` | a file's identifiers, and which are its own: `in_text`, `in_metadata`, `in_name`, `of`, `book`; `finders`, what finds them, each kept apart: add yours and only it runs |
 | `lulib._check` | how much of a value is on a file's pages, and whether a record is this book: `count`, `share`, `title`, `length`, `record`, `title_match`, `titles_agree`, `phrase`, `headline`, `minor` |
 | `lulib._kept` | what was worked out from a file, kept while the file is as it was read |
@@ -492,7 +495,7 @@ Retry-After's HTTP-date form.
 | `uiman.preview(book, location)` | waits: show indexed evidence `{file=, stamp=, page=, text=, y=}`; stamp is the file’s indexing timestamp, text an optional exact line to highlight/scroll to, y an optional normalized image position. Returns true or nil and a reason when the selected book, indexed file or page changed |
 | `uiman.filter([text])` | waits: the filter, or set it |
 | `uiman.pick(items [, {title=}])` | waits: the item picked and its index, or nil |
-| `uiman.input{prompt=, default=, suggestions=, separator=, on_change=}` | waits: the text, or nil |
+| `uiman.input{prompt=, default=, suggestions=, separator=, on_change=}` | waits: the text, or nil; `suggestions` is an ordered list of strings or `{text=, detail=}` rows, `separator` joins completed list items, and `on_change(text)` observes edits |
 | `uiman.key(command [, mode])` | waits: the keys bound to a command line, or nil |
 | `uiman.pager(title, text [, {markdown = true}])` | the text in the pager, as `?` and the guides are shown: in a plain text, a line that does not begin with a space is a heading; Markdown is laid out, and its links lead into the guides |
 | `uiman.maps()` | waits: every global binding, `{modes=, keys=, command=, about=, hidden=}`; a key bound to a function has `callback`, the function, in place of `command` |
@@ -581,6 +584,14 @@ single keys; otherwise the keys of `actions` are claimed automatically.
 | `record` | a form's record: a table, or a function giving it |
 | `fields` | the fields a form shows, in order; by default every one, by name |
 | `edit(field, value, record)` | takes a field edited by the screen's action `edit`; nil and why refuses it |
+
+In Review, editing a field offers its displayed proposal alternatives first,
+then values used by related books and common library values. `Tab` inserts the
+highlighted value; list fields use their normal separator (` & ` for authors,
+`, ` for tags, identifiers and languages). Suggestions read the current index
+and already loaded proposal rows; opening the editor does not extract files or
+start proposal requests. The direct `:edit` form writes Library fields, so it
+is available only in the Library workspace.
 
 ## Tasks, processes, indexing: taskman, utils
 

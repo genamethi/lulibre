@@ -139,6 +139,7 @@ cleared revisions. A synthetic 2,004-field review checks that membership/candida
 with book chunks, not fields. Live values still use the native field reader,
 with one read per displayed field in each build. It also exercises saved-review loading, unseen
 arrivals, acknowledgements, pending status, live/proposed identifier rows and all four expansion policies.
+`test/completion.py` checks proposal-first ordering, deduplication, common library values and list separators on a private library.
 Indexed evidence fixtures check page passages, explicit source spans, author/year
 normalization, empty/missing values and cache invalidation after a changed index
 timestamp. File timestamps are refreshed after reindexing; explicit additional-source

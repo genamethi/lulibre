@@ -33,6 +33,7 @@ file = {
 	"lua/lulib/_check.lua",
 	"lua/lulib/_evidence.lua",
 	"lua/lulib/_review.lua",
+	"lua/lulib/_completion.lua",
 	"lua/lulib/_verify.lua",
 	"lua/lulib/_recheck.lua",
 	"lua/lulib/_rewrites.lua",

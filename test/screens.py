@@ -182,6 +182,15 @@ cmdman.create("workspacefixture",function()
   wit.discard(id);wit.open(previous)
   note("workspace fixture closed")
 end)
+cmdman.create("completionfixture",function()
+  local wit=require "wit"
+  local previous=wit.current()
+  local id=wit.new("Completion fixture")
+  wit.set(2,{{field="title",value="Completion Proposal",source="fixture"}},id)
+  require("lulib._review").open({2},{review=id})
+  wit.discard(id);wit.open(previous)
+  note("completion fixture open")
+end)
 local decision_review
 cmdman.create("decisionfixture",function()
   local wit=require "wit"
@@ -397,6 +406,14 @@ keys("c",0.3)
 keys(":lua note('clear edit|'..#require('wit').accepted(2,'title').value)\r",0.3)
 keys(":lua require('wit').unmark(require('wit').accepted(2,'title').id)\r",0.3)
 keys("q",0.5)
+completion_at = len(terminal)
+keys(":completionfixture\r",0.6)
+keys("\r",0.3)         # edit the title with its proposal offered as a completion
+keys("\x15\t",0.3)     # show the first suggestion in the field
+completion_shown = b"Completion Proposal" in terminal[completion_at:]
+keys("\x1b",0.3)        # cancel without changing the shared accepted value
+keys(":edit\r",0.3)     # direct Library writes are refused from Review
+keys("q",0.4)
 keys(":lua uiman.mark(1,false)\r",0.3)
 keys(":decisionfixture\r",0.6)
 keys("E",0.5)
@@ -640,11 +657,13 @@ check("an action's refusal is shown as an error", "not this one" in text)
 check("an event in refresh runs its function, and the list reads its items again", "refreshed" in got)
 check("the list returns when it closes", "list closed|a" in got)
 check("Review Enter edits and c accepts a blank", "enter edit|Edited via Enter" in got and "clear edit|0" in got)
+check("Review field input completes from its displayed proposal", completion_shown)
 check("review source picker exposes individual local sources",source_dialog_shown)
 check("header acceptance advances to the next book header", "decision|accepted|2|2|1" in got and "header row|2|1|1|0|false|proposals" in got)
 check("reject removes the book and write removes completed decisions", "decision|rejected|1|2|0" in got and "decision|written|0|0|0" in got)
 check("Library commands and prompts cannot mutate the hidden list", "ownership filter|\n" in got
-      and "enter belongs to Library" in text and "pick belongs to Library" in text)
+      and "enter belongs to Library" in text and "pick belongs to Library" in text
+      and "edit belongs to Library" in text)
 check("Review workspace preserves its book across Library and Configuration switches",
       all(value in got for value in ["workspace|first|review|2","workspace|resumed|review|2",
         "workspace|afterconfig|review|2","workspace|library|library|1","workspace|config|config|"]))
