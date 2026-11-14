@@ -122,8 +122,22 @@ another pane pastes the same way.
 
 ## Proposals and review: `gp`, `gr`
 
-`gp` (`:propose`) reads each selected book's file and proposes values for
-its fields; `gr` (`:review`) shows them.
+`gp` (`:propose`) opens review immediately, then reads the selected files for
+local proposals. The first group contains up to `propose_batch` books (25 by
+default). Press `]` to add the next group; earlier rows remain in place. Local
+preparation stays at most one group ahead. Press `gr` (`:review`) to reopen the
+review after closing it. Closing review lets preparation continue; press `S`
+in review to stop generation.
+
+After the first local group is ready, cached answers and datasets on this
+machine contribute more choices. Each dataset is scanned once for the captured
+selection, rather than once per group. Online lookups, when enabled, cover only
+groups already requested. Late suggestions append to Space's alternatives and
+increase the Choice count without changing the displayed or accepted choice.
+The progress row distinguishes local preparation from pending source lookups
+and reports failures. Generation keeps the original book order, review and
+settings even if another review is opened. Progress and pending group requests
+last for the current script session; saved contributions and decisions persist.
 
 A proposal comes from a **parse**: a grammar's reading of the file, or an
 online record. A grammar is a pattern over the text that knows where a
@@ -162,10 +176,11 @@ pages, and the other parses' values for those fields are kept but not shown.
 
 A field's proposal is the best-scoring value, and the others its alternatives.
 A value the record already has is not proposed, nor one a decision has already
-gone against. A review shows up to `propose_values` values per field, none
+gone against. The initial pass shows up to `propose_values` values per field, none
 scoring under `propose_min` or, where the field has a value, under
 `propose_over`. `:review deep`, or `z` in review, shows the rest too, with
-records the pages did not bear out.
+records the pages did not bear out. Later sources may append further qualifying
+values without removing earlier alternatives to enforce that initial limit.
 
 In review, one row per field:
 
@@ -189,6 +204,9 @@ In review, one row per field:
 | `A` | add books to it, by a filter |
 | `E` | ask the online services about its books |
 | `p` | drop the proposals whose value the record now holds (`review_prune` does so by itself) |
+| `x` / `X` | expand or collapse this book / all visible books, including fields with only live values |
+| `]` | add the next group of selected books |
+| `S` | stop this review's proposal generation |
 | `q` | close |
 
 Reviews keep their own contributions and generation choices. The Live column
@@ -196,6 +214,16 @@ shows the library value, Accepted shows the shared pending choice, and Proposed
 shows the suggestion being inspected. Space cycles alternatives contributed by
 all reviews, with their origins shown. Accepting in one review updates the shared
 choice seen in every other review. Background suggestions do not replace it.
+
+Rows keep their book and field identities as sources arrive. Expanding preserves
+the selected field and scroll position; collapsing a live-only field selects its
+book heading, and expanding restores that field. The Choice column shows the
+displayed alternative's position and total. Badges describe cached page evidence:
+`●` all proposed words found, `◐` some words, `○` no words, `=` full coverage for
+both proposed and live values, `✗` full coverage only for the live value, and `·`
+unchecked. Confidence remains a separate score; page coverage alone does not
+establish that a record identifies the book. `✓` marks acceptance and `!` flags
+a changed baseline.
 
 Writing asks `(y/N)`; only `y` submits the captured values. A newer choice made
 while a write waits remains pending. A manual edit outside review changes the

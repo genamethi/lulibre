@@ -17,12 +17,19 @@ local own, get = require "lulib._expose" (M) -- internal (expose_modules)
 -- its content and provenance, independently of its temporary database id.
 local function alternative(a)
   local parts = {}
-  for _, name in ipairs { "value", "edited", "source", "file", "start", "stop", "op" } do
+  for _, name in ipairs { "review", "value", "edited", "source", "file", "start", "stop", "op" } do
     local value = tostring(a[name])
     parts[#parts + 1] = #value .. ":" .. value
   end
   return table.concat(parts, "|")
 end
+
+--- Field order when a book is expanded; newly encountered fields append.
+M.fields = { "title", "authors", "pubdate", "tags", "publisher", "series", "series_index", "languages" }
+
+--- Page-evidence badges, independent of candidate confidence.
+-- Full coverage, partial coverage, neither value, current value only, both, unknown.
+M.marks = { better = "●", partly = "◐", neither = "○", against = "✗", both = "=", silent = "·" }
 
 -- a score as a percentage
 local function shown_score(s)
@@ -72,14 +79,43 @@ own.screen = {
     { "add", "A", "add books to the review, by a filter" },
     { "sources", "E", "ask the online services about the review's books" },
     { "prune", "p", "drop what the record now holds" },
+    { "expand", "x", "expand or collapse this book's fields" },
+    { "expand_all", "X", "expand or collapse all visible books" },
+    { "more", "]", "add the next prepared group of books" },
+    { "stop", "S", "stop proposal generation for this review" },
   },
-  hint = { "accept", "edit", "reject", "next", "write", "deep", "recall" },
+  hint = { "accept", "edit", "next", "write", "expand", "more", "recall" },
   views = { about = { kind = "band", size = 0.3 } }, -- what is known of the row's value
 }
 -- those that are about the review and not a row
 own.whole = { write = true, sync = true, deep = true, name = true, recall = true, fresh = true, discard = true, add = true,
-              sources = true, prune = true, write_own = true, from_review_all = true, drop_changed = true, rerun_changed = true }
+              sources = true, prune = true, expand = true, expand_all = true, more = true, stop = true, write_own = true, from_review_all = true, drop_changed = true, rerun_changed = true }
 own.actions = {
+  expand = function(e, _, view)
+    if not e.book then return true end
+    if view.expanded[e.book] then
+      view.expanded[e.book] = nil
+      if e.field then view.last_field[e.book] = e.field end
+      view.restore = e.plain and (view.review .. ":" .. e.book .. ":head") or e.key
+    else
+      view.expanded[e.book] = true
+      view.restore = e.field and e.key or view.last_field[e.book]
+        and (view.review .. ":" .. e.book .. ":" .. view.last_field[e.book]) or e.key
+    end
+    return true
+  end,
+  expand_all = function(e, _, view)
+    local expand = not (e.book and view.expanded[e.book])
+    for _, book in ipairs(view.order) do view.expanded[book] = expand or nil end
+    if e.plain and not expand then view.restore = view.review .. ":" .. e.book .. ":head" end
+    return true
+  end,
+  more = function(_, _, view)
+    local n = require("lulib._generation").more(view.review)
+    if n == 0 then uiman.notify("No further books to add.") end
+    return true
+  end,
+  stop = function(_, _, view) require("lulib._generation").cancel(view.review); return true end,
   accept = function(_, alt, view) if alt.live then return true end return wit.accept(alt.id, alt.edited, view.review) end,
   edit = function(e, alt, view)
     local value = uiman.input { prompt = e.field .. ": ", default = e.accepted and (e.accepted.edited or e.accepted.value) or wit.now(e.book, e.field) or "" }
@@ -159,6 +195,7 @@ own.actions = {
   discard = function(_, _, view)
     local answer = uiman.input { prompt = "discard this review's contributions? (y/N) " }
     if answer and answer:lower():sub(1, 1) == "y" then
+      require("lulib._generation").cancel(view.review)
       wit.discard(view.review)
       view.review = wit.current()
       view.filter = nil
@@ -213,17 +250,19 @@ end
 -- record has, where it came from, what the pages say, and the other values.
 -- @treturn {table,...} rows of `{ label, text, style= }`
 function M.about(e)
-  if not e.alts then return { { "", e.head or e.note or "" } } end
+  if not e.alts then return { { "", e.head or e.note or "" },
+    { "badges", "✓ accepted; ● all words found; ◐ some words; ○ no words; = both values; ✗ current only; · unchecked; ! changed" } } end
   local alt = e.alts[e.i]
   local value = alt.edited or alt.value
   local rows = {
-    { e.field, value == "" and "(blank)" or value, style = "head" },
+    { e.field .. ": " .. (value == "" and "(blank)" or value), style = "head" },
     { "live", wit.now(e.book, e.field) or "" },
     { "accepted", e.accepted and (e.accepted.edited or e.accepted.value) or "(live value)" },
     { "review", tostring(alt.review_name or alt.review or "manual") },
     { "from", ("%s   %s%s"):format(alt.source, shown_score(alt.score), alt.hidden == 1 and "   (a review doesn't show it)" or "") },
     { "the pages", get("on_pages")(e.book, e.field, value) },
   }
+  if e.stale then rows[#rows + 1] = { "changed", "Current value changed since review.", style = "warn" } end
   if alt.agree then rows[#rows + 1] = { "agrees", alt.agree } end
   if alt.disagree then rows[#rows + 1] = { "differs", alt.disagree } end
   for i, other in ipairs(e.alts) do
@@ -232,24 +271,31 @@ function M.about(e)
   return rows
 end
 
---- A row's cells: the mark, field, the record's value, the alternative in
--- view (and which of how many), its score, where it came from and what
--- agrees.
+--- A row's cells: badge, field, live value, shared accepted value, displayed
+-- proposal, alternative count, confidence and source with originating review.
 function M.cells(entry, current)
   local alt = entry.alts[entry.i]
-  local which = #entry.alts > 1 and (" (%d/%d)"):format(entry.i, #entry.alts) or ""
-  local agree = alt.agree and ("agrees: " .. alt.agree) or (alt.disagree and ("differs: " .. alt.disagree) or "")
-  local mark = alt.decision == "accept" and "+" or alt.decision == "reject" and "-" or ""
-  return { mark, entry.field, current or "", entry.accepted and (entry.accepted.edited or entry.accepted.value) or "", ((alt.edited or alt.value) == "" and "(blank)" or alt.edited or alt.value) .. which, shown_score(alt.score), alt.source .. (alt.review and (" [review " .. alt.review .. "]") or ""), entry.stale and "Current value changed since review." or agree }
+  local which = not alt.live and ("%d/%d"):format(entry.i, #entry.alts) or ""
+  local mark = (entry.accepted and alt.id == entry.accepted.id or alt.decision == "accept") and "✓"
+    or alt.decision == "reject" and "×" or " "
+  mark = mark .. (entry.badge or M.marks.silent) .. (entry.stale and "!" or "")
+  return { mark, entry.field, current or "", entry.accepted and (entry.accepted.edited or entry.accepted.value) or "",
+    (alt.edited or alt.value) == "" and "(blank)" or alt.edited or alt.value, which, shown_score(alt.score),
+    alt.source .. (alt.review and (" [review " .. alt.review .. "]") or "") }
 end
 
 --- Opens the view on the current review, and returns when it closes.
 -- @tparam[opt] {integer,...} books only these books' proposals
--- @tparam[opt] table o `{ review=, deep=, changed= }`: captured review, hidden
--- fields, and changed-value policy (keep, drop, rerun).
+-- @tparam[opt] table o `{ review=, deep=, changed=, operation=, on_open= }`:
+-- captured review, hidden fields, changed-value policy (keep, drop, rerun),
+-- optional local-first operation and callback after creating the panel.
 function M.open(books, o)
+  local generation = require "lulib._generation"
   local which = {} -- per book and field, the alternative in view
-  local view = { which = which, filter = books, deep = o and o.deep, review = o and o.review or wit.current() }
+  local review = o and o.review or wit.current()
+  local operation = o and o.operation or generation.get(review)
+  local view = { which = which, filter = books or operation and operation.visible, deep = o and o.deep, review = review,
+    expanded = {}, last_field = {}, order = {}, field_order = {}, alternatives = {}, operation = operation }
   local policy = o and o.changed or setman.get("review_changed")
   if policy == "drop" then wit.drop_changed(view.review)
   elseif policy == "rerun" then
@@ -257,36 +303,102 @@ function M.open(books, o)
     if not n then uiman.notify(err, "warn") end
   end
   if setman.get("review_prune") then wit.prune(view.review) end
-  -- per book with wits, a heading and a row per field
+  local evidence_cache = {}
+  local function badge(book, field, alt, file)
+    if alt.live or not file or field == "tags" or field == "languages" then return M.marks.silent end
+    local key = tostring(file.id) .. ":" .. tostring(file.indexed)
+    local k = evidence_cache[key]
+    if not k then k = kept.open(file.id, file.indexed); evidence_cache[key] = k end
+    local proposed = k:get("check", field .. "\0" .. (alt.edited or alt.value))
+    if not proposed or proposed[2] == 0 then return M.marks.silent end
+    local live = wit.now(book, field) or ""
+    local current = live ~= "" and k:get("check", field .. "\0" .. live)
+    local full, now_full = proposed[1] == proposed[2], current and current[2] > 0 and current[1] == current[2]
+    if full then return now_full and M.marks.both or M.marks.better end
+    if proposed[1] > 0 then return M.marks.partly end
+    return now_full and M.marks.against or M.marks.neither
+  end
   local function entries()
-    local out = {}
-    local review = view.review
-    local all, books = wit.all { review = review, deep = view.deep }
-    for _, book in ipairs(view.filter or books) do
-      local fields = all[book] or {}
-      local file = kept.file_of(book)
-      local stamp = file and (tostring(file.id) .. ":" .. tostring(file.indexed)) or ""
-      if #fields > 0 then
-        local title = bookman.get(book, "title")
-        out[#out + 1] = { key = review .. ":" .. book .. ":head", book = book, head = title and title ~= "" and title or ("book " .. book) }
-        for _, f in ipairs(fields) do
-          local key = review .. ":" .. book .. ":" .. f.field
-          local i
-          for n, a in ipairs(f.alts) do
-            if alternative(a) == view.which[key] then i = n break end
-          end
-          if not i then
-            for n, a in ipairs(f.alts) do
-              if f.proposed and a.id == f.proposed.id then i = n end
+    local out, review = {}, view.review
+    evidence_cache = {}
+    local run = generation.get(review)
+    -- A recalled review has a different captured scope and ordering.
+    if view.order_review ~= review or not books and view.operation ~= run then
+      view.order_review, view.order, view.field_order, view.alternatives = review, {}, {}, {}
+      view.expanded, view.last_field = {}, {}
+      view.operation, view.initial = run, nil
+    end
+    if run and not books then view.filter = run.visible end
+    local all, available = {}, view.filter
+    if available then
+      for _, book in ipairs(available) do all[book] = wit.get(book, { review = review, deep = view.deep }) end
+    else all, available = wit.all { review = review, deep = view.deep } end
+    local seen = {}; for _, book in ipairs(view.order) do seen[book] = true end
+    for _, book in ipairs(view.filter or available) do
+      if not seen[book] then view.order[#view.order + 1] = book; seen[book] = true end
+    end
+    out[1] = { key = review .. ":status", note = run and generation.summary(review) or "Review proposals and shared field decisions." }
+    for _, book in ipairs(view.order) do
+      local fields, byfield = all[book] or {}, {}
+      for _, field in ipairs(fields) do byfield[field.field] = field end
+      local state = run and run.books[book]
+      if #fields > 0 or state or view.expanded[book] or view.filter then
+        local file = kept.file_of(book)
+        local stamp = file and (tostring(file.id) .. ":" .. tostring(file.indexed)) or ""
+        local suffix = state and (state.local_error and " — local preparation failed" or not state.local_ready
+          and " — preparing local proposals" or #fields == 0 and " — no local suggestions" or "") or ""
+        out[#out + 1] = { key = review .. ":" .. book .. ":head", book = book,
+          head = (view.expanded[book] and "▾ " or "▸ ") .. book .. "  " .. (bookman.get(book, "title") or "") .. suffix }
+        local order = view.field_order[book] or {}; view.field_order[book] = order
+        local known = {}; for _, field in ipairs(order) do known[field] = true end
+        local function add(field)
+          if not known[field] then known[field] = true; order[#order + 1] = field end
+        end
+        for _, field in ipairs(M.fields) do if byfield[field] or view.expanded[book] then add(field) end end
+        for _, field in ipairs(fields) do add(field.field) end
+        for _, field in ipairs(order) do
+          local f = byfield[field]
+          local plain = not f
+          if f or view.expanded[book] then
+            local key = review .. ":" .. book .. ":" .. field
+            if not f then
+              local accepted, revision = wit.accepted(book, field)
+              f = { field = field, accepted = accepted, revision = revision,
+                alts = { accepted or { field = field, value = wit.now(book, field) or "", source = "live", live = true } } }
             end
+            -- Rank updates may change the source's order. The cycling order in
+            -- this view keeps old identities and appends newly available ones.
+            local identities, present = view.alternatives[key] or {}, {}
+            for _, alt in ipairs(f.alts) do present[alternative(alt)] = alt end
+            local ordered, nextids = {}, {}
+            for _, identity in ipairs(identities) do
+              if present[identity] then ordered[#ordered + 1] = present[identity]; nextids[#nextids + 1] = identity; present[identity] = nil end
+            end
+            for _, alt in ipairs(f.alts) do
+              local identity = alternative(alt)
+              if present[identity] then ordered[#ordered + 1] = alt; nextids[#nextids + 1] = identity; present[identity] = nil end
+            end
+            view.alternatives[key] = nextids
+            local i
+            for n, alt in ipairs(ordered) do if alternative(alt) == view.which[key] then i = n end end
+            if not i then
+              for n, alt in ipairs(ordered) do if f.proposed and alt.id == f.proposed.id then i = n; break end end
+            end
+            i = i or 1; view.which[key] = alternative(ordered[i])
+            out[#out + 1] = { book = book, field = field, alts = ordered, i = i, key = key, stamp = stamp,
+              accepted = f.accepted, stale = f.stale, accepted_revision = f.revision, plain = plain,
+              badge = badge(book, field, ordered[i], file) }
           end
-          i = math.min(i or 1, #f.alts)
-          view.which[key] = alternative(f.alts[i])
-          out[#out + 1] = { book = book, field = f.field, alts = f.alts, i = i, key = key, stamp = stamp, accepted = f.accepted, stale = f.stale, accepted_revision = f.revision }
         end
       end
     end
-    if #out == 0 then out[1] = { note = "no proposals for these books: :propose makes them" } end
+    if not view.initial then
+      for _, entry in ipairs(out) do
+        if entry.alts then view.restore = entry.key; break end
+      end
+      view.restore = view.restore or out[2] and out[2].key
+      view.initial = true
+    end
     return out
   end
   -- an action as the module's actions say when it is taken: on a field's
@@ -310,8 +422,10 @@ function M.open(books, o)
   end
   uiman.list {
     title = title, screen = "review", follow = true, pass = "preview yank",
-    columns = { { "", 1 }, { "Field", 16 }, "Live", "Accepted", "Proposed", { "Score", 5 }, { "From", 12 }, { "Sources", 20 } },
+    columns = { { "", 3 }, { "Field", 12 }, "Live", "Accepted", "Proposed", { "Choice", 6 }, { "Score", 5 }, { "From", 14 } },
     items = entries,
+    on_open = o and o.on_open,
+    cursor = function() local key = view.restore; view.restore = nil; return key end,
     revision = function(e)
       if not e.alts then return "" end
       local parts = { e.stamp, tostring(e.accepted_revision), alternative(e.alts[e.i]) }

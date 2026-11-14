@@ -273,6 +273,13 @@ and each file has a `path.*` setting (above) that puts it elsewhere.
 
 ### Changed review values
 
+`propose_batch` defaults to `25` and must be a positive integer. It controls
+how many selected books an interactive proposal review initially shows and how
+many pressing `]` adds. Local preparation may prepare one additional group;
+online requests cover only groups already added. The group size is captured
+when generation starts. The non-review “Propose only” dialog action admits the
+whole selection; headless `:propose` retains its synchronous behavior.
+
 `review_changed` is `keep` by default: reopening a review flags changed live
 values or shared accepted choices. Set it to `drop` to remove stale contributions,
 or `rerun` to regenerate affected fields using the review's captured choices.

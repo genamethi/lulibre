@@ -6,6 +6,9 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Opened interactive proposal review before local preparation. Review admits 25 books by default (`propose_batch`), adds the next group on request, and prepares at most one group ahead. Dataset scans cover the captured selection once; online lookups cover requested groups. Review progress reports local and source readiness, with cancellation independent of closing the panel.
+- Kept book/field rows and displayed alternatives stable as sources arrive. Late witnesses append without replacing accepted choices; expansion includes live fields and remembers the cursor. Restored page-evidence badges and added a separate alternative counter alongside confidence and review provenance.
+
 - Made dataset adoption replace its canonical link atomically. Staging, symlink or rename failures leave the existing dataset intact, and non-regular sources are rejected. Documented reuse of existing and dated downloads, cache locations and freshness behavior without automatic directory discovery.
 
 - Validated arXiv Atom responses with LuaExpat before caching: malformed XML, error feeds, incomplete result lists and unexpected identifiers remain retryable failures. Cached entries carry their namespaces, and versioned/unversioned identifiers, numeric entities and CDATA are read consistently. Legacy cached fragments remain readable.

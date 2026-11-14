@@ -172,6 +172,47 @@ function M.set(book, wits, review, only)
   notify(book)
 end
 
+--- Adds later witnesses without reordering or retiring existing contributions.
+-- Equal content/provenance reuses its candidate id and rank. Existing visibility,
+-- decisions and field baselines survive; newly visible witnesses append.
+-- @tparam integer book book id
+-- @tparam table wits ranked candidates, as for set
+-- @tparam[opt] integer review captured destination; defaults to current
+function M.extend(book, wits, review)
+  review = review or M.current()
+  if not M.exists(review) then return end
+  M.track(book, review)
+  local function identity(w)
+    local parts = {}
+    for _, key in ipairs { "field", "value", "source", "file", "start", "stop", "op" } do
+      local value = tostring(key == "source" and (w[key] or "manual") or w[key]); parts[#parts + 1] = #value .. ":" .. value
+    end
+    return table.concat(parts, "|")
+  end
+  transaction(function()
+    local have, ranks, memberships = {}, {}, {}
+    for _, f in ipairs(run("SELECT field FROM review_fields WHERE review=? AND book=?", review, book)) do memberships[f.field] = true end
+    for _, w in ipairs(run("SELECT * FROM wits WHERE review=? AND book=? AND active=1 ORDER BY alt,id", review, book)) do
+      have[identity(w)] = w
+      ranks[w.field] = math.max(ranks[w.field] or 0, w.alt)
+    end
+    for _, w in ipairs(wits) do
+      local previous = have[identity(w)]
+      if previous then
+        previous.hidden = (previous.hidden == 0 or not w.hidden or w.hidden == 0) and 0 or 1
+        run("UPDATE wits SET score=?,agree=?,disagree=?,hidden=? WHERE id=?", w.score, joined(w.agree), joined(w.disagree),
+          previous.hidden, previous.id)
+      else
+        ranks[w.field] = (ranks[w.field] or 0) + 1
+        local id = insert(review, book, w, ranks[w.field], true)
+        have[identity(w)] = { id = id, hidden = w.hidden and w.hidden ~= 0 and 1 or 0 }
+      end
+      if not memberships[w.field] then baseline(review, book, w.field); memberships[w.field] = true end
+    end
+  end)
+  notify(book)
+end
+
 --- Adds a rewrite contribution at the front of its field's suggestions.
 -- @tparam integer book book id
 -- @tparam table w candidate with field, value and source

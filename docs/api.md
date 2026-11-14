@@ -360,6 +360,7 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | | |
 |---|---|
 | `wit.set(book, wits [, review])` | replaces active contributions, preserving accepted references: each `{field=, value=, source=, score=, agree=, disagree=, file=, start=, stop=, hidden=}`, a field's in rank order |
+| `wit.extend(book, wits [, review])` | append late contributions, deduplicating by value and provenance; existing candidate ids, ranks, accepted choices and baselines remain intact |
 | `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, shared `accepted`, and `stale`; alternatives include `review` and `review_name` |
 | `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | select a shared candidate, reject a contribution, or follow the live value |
 | `wit.write([review])` | waits: writes a snapshot for the review's fields; returns batch and field count; clears only submitted revisions, preserving newer choices |
@@ -373,10 +374,14 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `lulib._propose.changed(review)` | regenerate only changed fields using captured choices; returns count or nil and reason if choices are unavailable |
 | `wit.prune([review])` | drops the proposals whose value the record now holds |
 | `lulib._propose.propose(book, w [, review])` | waits: rank the book's values, reading only what was not kept, and keep them in the captured review; `w` is `lulib._propose.settings()` |
+| `lulib._generation.new(ids, settings, review [, {all=, accept=}])` / `start(operation)` | capture scope and settings, then start after creating the review panel; all admits the whole scope, accept is a guarded empty-field threshold |
+| `lulib._generation.more(review)` / `cancel(review)` | admit the next captured group / cancel the operation's own producers, leaving shared service workers available |
+| `lulib._generation.status(review)` / `summary(review)` | detached per-book readiness snapshot / lightweight progress sentence; nil without a session operation |
+| `lulib._generation.get(review)` / `source(review, book)` | internal live operation / route a source update using its captured settings; get returns mutable Lua-owned state |
 | `lulib._ids` | a file's identifiers, and which are its own: `in_text`, `in_metadata`, `in_name`, `of`, `book`; `finders`, what finds them, each kept apart: add yours and only it runs |
 | `lulib._check` | how much of a value is on a file's pages, and whether a record is this book: `count`, `share`, `title`, `length`, `record`, `title_match`, `titles_agree`, `phrase`, `headline`, `minor` |
 | `lulib._kept` | what was worked out from a file, kept while the file is as it was read |
-| `net.enrich_many(ids [, {titles=, offline=, services=}])` | waits: ask about many books at once, in as few requests as each service takes |
+| `net.enrich_many(ids [, {titles=, offline=, services=, review=, keys=, skip_datasets=, on_keys=, on_result=}])` | waits: ask about many books at once; keys reuses captured lookups by book, skip_datasets avoids repeat scans; callbacks receive `(book, keys)` and `(service, key, answer, error, cached)` including missing/failed outcomes |
 | `net.service.ask_all(name, keys [, fn])` | waits: a service asked about many works at once |
 | `net.service.define` `how.available` `how.covers` `how.identifies` | a service that can be absent; one answering for another, asked first; one that gives only an identifier |
 | `lulib._datasets`, `net.datasets` | the databases on this machine: `list`, `status`, `fetch`, `adopt`, `lines_with`, `arxiv_titles` |
@@ -612,3 +617,9 @@ optional semantic revision callback. A queued action for changed content is
 refused with a message. Evidence callbacks run in a separate task, with one
 reader per view; navigation replaces the requested destination while a read
 waits. Closing the view cancels its reader.
+
+`on_open()` runs after the initial list and evidence band are created, before
+waiting for actions; it also runs when focusing an already open list. Use it to
+start work that must follow panel creation. `cursor()` may return a logical item
+key after publication to select it and refresh its evidence. Returning nil keeps
+the current selection and viewport.
