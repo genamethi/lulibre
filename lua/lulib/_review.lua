@@ -4,6 +4,7 @@
 -- @library lulib._review
 local bookman = require "bookman"
 local check = require "lulib._check"
+local completion = require "lulib._completion"
 local evidence = require "lulib._evidence"
 local kept = require "lulib._kept"
 local propose = require "lulib._propose"
@@ -149,7 +150,12 @@ own.actions = {
   end,
   edit = function(e, alt, view)
     if not e.field then return expand(e, view, "all") end
-    local value = uiman.input { prompt = e.field .. ": ", default = e.accepted and (e.accepted.edited or e.accepted.value) or wit.now(e.book, e.field) or "" }
+    local value = uiman.input {
+      prompt = e.field .. ": ",
+      default = e.accepted and (e.accepted.edited or e.accepted.value) or wit.now(e.book, e.field) or "",
+      suggestions = completion.for_field(e.book, e.field, e.alts),
+      separator = completion.separator(e.field),
+    }
     if value then return wit.manual(view.review, e.book, e.field, value) end
     return true
   end,
