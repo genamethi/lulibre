@@ -210,7 +210,7 @@ static int l_exec(lua_State *L) {
   }
   for (int i = 0; i < n; i++) free(argv[i]);
   free(argv);
-  p->task = sched_begin_wait(L);
+  p->task = sched_begin_wait(L, "subprocess");
 
   uv_read_start((uv_stream_t *)&p->out, alloc_cb, read_cb);
   uv_read_start((uv_stream_t *)&p->err, alloc_cb, read_cb);

@@ -20,6 +20,11 @@ Markdown files in `docs/` under the configuration and data folders
 
 ## The list
 
+`:tasks` shows task names, states, parent ids, age and wait reasons.
+`:tasks history` adds recent completed, failed and cancelled tasks. Task pages
+open without waiting for the Lua thread; reopen a page for a fresh snapshot.
+`:cancel ID` stops one active task, and `:cancel all` stops all active tasks.
+
 | Key | Command | |
 |---|---|---|
 | `j` `k` `<Down>` `<Up>` | `move +1` / `-1` | |

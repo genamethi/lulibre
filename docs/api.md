@@ -587,15 +587,39 @@ single keys; otherwise the keys of `actions` are claimed automatically.
 | | |
 |---|---|
 | `taskman.spawn(fn, ...)` | a task running `fn(...)`; its id |
-| `taskman.sleep([ms])` | waits: ms milliseconds, or with none until `taskman.wake` |
+| `taskman.spawn_named(name, fn, ...)` | a named child task running `fn(...)`; its id; logs start and outcome at info level |
+| `taskman.name([name])` | the calling task's name; with a nonempty name, renames the task and enables outcome logging |
+| `taskman.sleep([ms [, reason]])` | waits: ms milliseconds, or with none until `taskman.wake`; optional diagnostic wait reason |
 | `taskman.wake(id)` | ends task id's sleep now, timed or not: true if it slept |
 | `taskman.self()` | the running task's id; nil outside a task |
 | `taskman.yield()` | waits: the other tasks take a turn |
-| `taskman.tasks()` | `{ {id=, name=, state=}, ... }` for active tasks |
+| `taskman.tasks([history])` | detached active-task snapshots; true also includes up to 128 recent terminal outcomes |
 | `taskman.cancel(id)` | requests cancellation; returns whether the task was found; resources close as the task stops |
 | `utils.exec(argv [, {stdin=, cwd=, timeout=}])` | waits: `{code=, signal=, stdout=, stderr=, timed_out=}`; nil and a message if startup failed; timeout is milliseconds |
 | `utils.index{pages=, force=, retry=, filter=}` | waits: index files; returns `{files=, queued=, ok=, failed=, missing=, seconds=}`, or nil and a message; joins an active indexing run |
 | `utils.md5(path)` | waits for an uncached hash: 32 hexadecimal digits, or nil and a message; cached until file size or modification time changes |
+
+Each task snapshot contains `id`, `parent` (0 for a root), `name`, `state`,
+`reason`, `error`, `created_ms`, `changed_ms`, `finished_ms`, `deadline_ms` and
+`age_ms`. States are `runnable`, `running`, `waiting`, `cancelling`, `completed`,
+`failed` or `cancelled`. Terminal tasks appear only when history is requested.
+Clock fields use the process's monotonic millisecond clock; 0 means no finish
+or deadline. `age_ms` stops at completion. Names and reasons are bounded in
+diagnostic snapshots; an error summary retains only the first line, at most
+159 bytes. Full errors continue to use the normal log. Parent ids identify the
+spawning task and can outlive the parent; they are not cancellation groups.
+History is session-local and resets with `:restart-scripts`. Returned tables
+are copies and changing them does not modify scheduler state.
+
+`:tasks` reads the interface's incremental task snapshots, without asking the
+Lua thread. It therefore remains available while a Lua task is busy. The page
+shows current names, states, parent ids, age, wait reasons and timer deadlines.
+`:tasks history` includes recent completed, failed and cancelled tasks. These
+pages are snapshots; reopen the page to update it. A bounded recent history
+does not replace file logging. Named-task start/outcome records include ids,
+labels and duration, without arguments, request identifiers or document text;
+choose labels accordingly. Review readiness remains in Review's progress and
+status rather than generic task state.
 
 The [API inventory](api-coverage.md) maps native modules to their reference
 sections and distinguishes public extension points from internal helpers.

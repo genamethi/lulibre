@@ -9,6 +9,7 @@
  * reference in the main lua_State's registry (an integer), which the
  * function on the other side keeps or releases. */
 #include <stdlib.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -239,7 +240,9 @@ int ui_ask(lua_State *L, lua_CFunction fn, const char *name) {
   c->name = name;
   c->args = pack(L, 1, &c->nargs, &len, 0);
   int base = lua_gettop(L);
-  c->task = sched_begin_wait(L);
+  char reason[96];
+  snprintf(reason,sizeof reason,"interface: %s",name);
+  c->task = sched_begin_wait(L,reason);
   queue_post(LOOP_UI, run, c);
   return lua_yieldk(L, 0, (lua_KContext)base, ask_k);
 }

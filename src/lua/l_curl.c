@@ -118,7 +118,7 @@ static int l_req(lua_State *L) {
   req.headers = (const char *const *)headers;
   req.nheaders = nh;
   struct waiter *w = xcalloc(1, sizeof *w);
-  w->task = sched_begin_wait(L);
+  w->task = sched_begin_wait(L, "HTTP response");
   w->x = curl_uv_start(c, &req, answered, w); /* copies what it keeps */
   for (int i = 0; i < nh; i++) free(headers[i]);
   free(headers);

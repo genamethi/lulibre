@@ -99,11 +99,40 @@ void lapi_report(struct app *app, int level, const char *msg) {
 
 /* The task list as last sent (lua/sched.h), the interface thread's: :tasks
  * shows it at once, since a task that runs reads no message. */
-static struct sched_task_list *tasks_seen;
+static struct sched_task_info *tasks_seen;
+static int ntasks_seen, tasks_capacity;
 
 static void tasks_arrived(struct app *app, void *arg) {
-  free(tasks_seen);
-  tasks_seen = arg;
+  struct sched_task_list *update=arg;
+  if (update->reset) {
+    free(tasks_seen);tasks_seen=NULL;ntasks_seen=tasks_capacity=0;
+  }
+  for (int n=0;n<update->n;n++) {
+    struct sched_task_info *info=&update->task[n];
+    int i=0;
+    while (i<ntasks_seen && tasks_seen[i].id!=info->id) i++;
+    if (i==ntasks_seen) {
+      if (ntasks_seen==tasks_capacity) {
+        tasks_capacity=tasks_capacity ? tasks_capacity*2 : 32;
+        tasks_seen=xrealloc(tasks_seen,(size_t)tasks_capacity*sizeof *tasks_seen);
+      }
+      ntasks_seen++;
+    }
+    tasks_seen[i]=*info;
+    if (info->finished_ms) {
+      int count=0,oldest=-1;
+      for (int j=0;j<ntasks_seen;j++) if (tasks_seen[j].finished_ms) {
+        count++;
+        if (oldest<0 || tasks_seen[j].finished_ms<tasks_seen[oldest].finished_ms ||
+            (tasks_seen[j].finished_ms==tasks_seen[oldest].finished_ms && tasks_seen[j].id<tasks_seen[oldest].id)) oldest=j;
+      }
+      if (count>SCHED_HISTORY) {
+        memmove(tasks_seen+oldest,tasks_seen+oldest+1,(size_t)(ntasks_seen-oldest-1)*sizeof *tasks_seen);
+        ntasks_seen--;
+      }
+    }
+  }
+  free(update);
   if (app->tui) tui_dirty(app->tui);
 }
 
@@ -521,7 +550,7 @@ static int l_pick(lua_State *L) {
   w->items_ref = luaL_ref(L, LUA_REGISTRYINDEX);
   lua_pushinteger(L, (lua_Integer)(intptr_t)w);
   /* waiting before the picker exists, so its answer cannot come too early */
-  w->task = sched_begin_wait(L);
+  w->task = sched_begin_wait(L, "picker input");
   sched_on_cancel(w->task, pick_task_cancelled, w);
   ui_send(L, pick_open_ui, "pick");
   return lua_yield(L, 0);
@@ -671,7 +700,7 @@ static int l_input(lua_State *L) {
     lua_replace(L, 1);
   }
   lua_pushinteger(L, (lua_Integer)(intptr_t)w);
-  w->task = sched_begin_wait(L);
+  w->task = sched_begin_wait(L, "text input");
   sched_on_cancel(w->task, input_task_cancelled, w);
   ui_send(L, input_open_ui, "input");
   return lua_yield(L, 0);
@@ -1122,18 +1151,35 @@ static int l_log(lua_State *L) {
 }
 
 static void c_tasks(struct tui *t, const char *args) {
-  sbuf out = SBUF_INIT;
-  int running = sched_running_id();
-  for (int i = 0; tasks_seen && i < tasks_seen->n; i++) {
-    char state[32];
-    if (tasks_seen->task[i].cancelled) snprintf(state, sizeof state, "cancelling");
-    else if (tasks_seen->task[i].id == running) snprintf(state, sizeof state, "running %.1f s", sched_running_ms() / 1000.0);
-    else snprintf(state, sizeof state, "waiting");
-    sb_printf(&out, "  %-4d %-14s %s\n", tasks_seen->task[i].id, state, tasks_seen->task[i].name);
+  sbuf out=SBUF_INIT;
+  int running=sched_running_id(), history=!strcmp(args,"history"), active=0;
+  long long now=(long long)(uv_hrtime()/1000000);
+  sb_puts(&out,"  ID   Parent State          Age       Task / wait reason\n");
+  for (int pass=0;pass<(history ? 2 : 1);pass++) {
+    if (pass) sb_puts(&out,"\nRECENT TASKS (last 128 completions)\n");
+    for (int i=0;i<ntasks_seen;i++) {
+      struct sched_task_info *info=&tasks_seen[i];
+      if (!!info->finished_ms!=pass) continue;
+      char state[32];
+      if (pass) snprintf(state,sizeof state,"%s",sched_state_name(info->state));
+      else if (info->cancelled) snprintf(state,sizeof state,"cancelling");
+      else if (info->id==running) snprintf(state,sizeof state,"running %.1fs",sched_running_ms()/1000.0);
+      else snprintf(state,sizeof state,"%s",sched_state_name(info->state));
+      long long age=(info->finished_ms ? info->finished_ms : now)-info->created_ms;
+      sb_printf(&out,"  %-4d %-6d %-14s %7.1fs  %s\n",info->id,info->parent,state,age/1000.0,info->name);
+      if (!pass) active++;
+      if (*info->reason) {
+        sb_printf(&out,"                             Waiting for %s",info->reason);
+        if (info->deadline_ms) sb_printf(&out," (%.1fs remaining)",
+          (info->deadline_ms>now ? info->deadline_ms-now : 0)/1000.0);
+        sb_puts(&out,"\n");
+      }
+      if (*info->error) sb_printf(&out,"                             %s\n",info->error);
+    }
   }
-  if (!out.len) sb_puts(&out, "no tasks are running\n");
-  else sb_puts(&out, "\n:cancel ID stops one; :cancel all stops every task.\n");
-  tui_pager(t, "tasks", out.s);
+  if (!active) sb_puts(&out,"\nNo active tasks.\n");
+  sb_puts(&out,"\n:cancel ID stops one; :cancel all stops every active task.\n:tasks history includes recent completed, failed and cancelled tasks.\n");
+  tui_pager(t,"tasks",out.s);
   sb_free(&out);
 }
 
@@ -1356,7 +1402,8 @@ void l_ui_open(lua_State *L) {
   command_register("lua", c_lua, "code  run a line of Lua and show what it returns");
   command_register("messages", c_messages, "the log so far, in a pager");
   command_register("console", c_console, "[focus]  show or hide the log console");
-  command_register("tasks", c_tasks, "scripts that are running");
+  command_register("tasks", c_tasks, "active tasks and wait reasons; history includes recent outcomes");
+  command_set_complete("tasks", COMPLETE_WORDS, "history");
   command_register("cancel", c_cancel, "ID | all  stop a running script");
   command_set_complete("console", COMPLETE_WORDS, "focus");
 }

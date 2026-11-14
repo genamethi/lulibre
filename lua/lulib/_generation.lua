@@ -105,7 +105,7 @@ end
 
 local function spawn(run, label, fn)
   local id
-  id = taskman.spawn(function()
+  id = taskman.spawn_named(("Review %d: %s"):format(run.review,label),function()
     local cleanup <close> = setmetatable({}, { __close = function(_, err)
       run.owned[id], run.tasks[label] = nil, nil
       if err and not run.cancelled then
@@ -251,7 +251,7 @@ function M.start(run)
     while run.previous do
       local waiting = false
       for id in pairs(run.previous.owned) do waiting = waiting or active(id) end
-      if not waiting then run.previous = nil else taskman.sleep(10) end
+      if not waiting then run.previous = nil else taskman.sleep(10,"previous proposal operation") end
     end
     for i, book in ipairs(run.ids) do
       if not wit.exists(run.review) then M.cancel(run.review); return end
@@ -280,7 +280,7 @@ function M.start(run)
     wake(run)
   end)
   spawn(run, "sources", function()
-    while not run.first_ready do taskman.sleep() end
+    while not run.first_ready do taskman.sleep(nil,"first local proposal group") end
     local net = require "net"
     run.of = {}
     net.enrich_many(run.ids, { offline = true, services = run.settings.services, titles = run.settings.titles,

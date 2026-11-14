@@ -346,6 +346,23 @@ again after closing; they never retain a window node across tree removal.
 
 ## Threads
 
+Task diagnostics belong to the Lua scheduler. Each transition publishes one
+detached fixed-size task record; the UI retains active records and at most 128
+terminal records. It never requests Lua state synchronously for `:tasks`.
+Running id/time are read through the existing atomic observer. The scheduler
+keeps its own bounded history for `taskman.tasks(true)`. Restart publishes a
+reset before new task records, so reused task ids cannot retain old history.
+Wait resources and cancellation remain owned by their existing callbacks;
+diagnostic records hold no coroutine, document or request payload references.
+Explicitly named tasks log lifecycle ids/labels/duration at info level; waits
+do not log on every transition. Full failures retain the existing log path.
+
+`test/task_diagnostics.py` uses private libraries to check names, arguments,
+parentage, queued/running/waiting states, deadlines, wake/cancel outcomes,
+detached snapshots, bounded history and first-line error summaries.
+`test/tasks.py` checks the native task pages over a PTY, including inspection
+while Lua cannot yield; it also retains the existing watchdog/cancellation tests.
+
 - **The interface thread** (the main thread) owns the terminal, the
   windows, the list, the settings store and its own libuv loop.
 - **The background thread** (`src/work.c`, while the interface is up) owns

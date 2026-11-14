@@ -283,7 +283,7 @@ static void reload_main(struct app *app, void *arg) {
 int l_db_reload(lua_State *L) {
   lapi_db(L); /* the index open, and the library with it */
   struct reload_msg *m = xcalloc(1, sizeof *m);
-  m->task = sched_begin_wait(L);
+  m->task = sched_begin_wait(L, "database copy");
   queue_post(LOOP_WORK, reload_main, m);
   return lua_yield(L, 0);
 }
