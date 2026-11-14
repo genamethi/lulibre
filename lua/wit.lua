@@ -305,46 +305,112 @@ end
 -- @treturn table rows with review, book, field, live and revision
 function M.fields(review) return run("SELECT * FROM review_fields WHERE review=? ORDER BY book,field", review or M.current()) end
 
---- A book's fields and alternatives from every contributing review.
--- Each field has `proposed` (this review), `accepted` (shared), `stale`, and
--- `alts`. Other reviews' alternatives retain `review` and `review_name`.
--- @tparam integer book book id
--- @tparam[opt] table o options: review (defaults to current), deep (include hidden candidates)
--- @treturn table fields containing alts, proposed, accepted, revision and stale
-function M.get(book, o)
+local function read(books, o)
   o = o or {}; local review = o.review or M.current()
+  local out, order, selected = {}, {}, {}
+  if books then
+    for _, book in ipairs(books) do
+      assert(math.tointeger(book), "review book ids must be integers")
+      if not selected[book] then order[#order + 1] = book; selected[book] = true end
+    end
+    if #order == 0 then return out, {} end
+  end
+  local function chunk(ids)
+    local where, args = "f.review=?", { review }
+    if ids then
+      local marks = {}; for _, book in ipairs(ids) do marks[#marks + 1] = "?"; args[#args + 1] = book end
+      where = where .. " AND f.book IN (" .. table.concat(marks, ",") .. ")"
+    end
+    local members = run("SELECT f.*,c.candidate,COALESCE(c.revision,0) AS choice_revision FROM review_fields f"
+      .. " LEFT JOIN field_choices c ON c.book=f.book AND c.field=f.field WHERE " .. where .. " ORDER BY f.book,f.field",
+      table.unpack(args))
+    local grouped = {}
+    for _, f in ipairs(members) do
+      -- Older memberships acquire their baseline once, as get did before bulk reads.
+      if f.live == nil then
+        baseline(review, f.book, f.field)
+        f.live, f.revision = M.now(f.book, f.field) or "", f.choice_revision
+      end
+      grouped[f.book] = grouped[f.book] or {}
+      grouped[f.book][f.field] = { member = f, alts = {} }
+    end
+    local values = {}; for i, value in ipairs(args) do values[i] = value end
+    values[#values + 1], values[#values + 2] = o.deep and 1 or 0, review
+    local candidates = run("SELECT w.*,r.name AS review_name FROM review_fields f"
+      .. " JOIN wits w ON w.book=f.book AND w.field=f.field LEFT JOIN reviews r ON r.id=w.review"
+      .. " LEFT JOIN field_choices c ON c.book=f.book AND c.field=f.field WHERE " .. where
+      .. " AND ((w.active=1 AND (? OR w.hidden=0)) OR w.id=c.candidate)"
+      .. " ORDER BY f.book,f.field,(w.review=?) DESC,w.review,w.alt,w.id", table.unpack(values))
+    for _, alt in ipairs(candidates) do
+      local f = grouped[alt.book][alt.field]
+      if alt.id == f.member.candidate then
+        local accepted = {}; for key, value in pairs(alt) do if key ~= "review_name" then accepted[key] = value end end
+        f.accepted, alt.decision = accepted, "accept"
+      end
+      if alt.active == 1 and alt.review == review and not f.proposed then f.proposed = alt end
+      f.alts[#f.alts + 1] = alt
+    end
+    for _, f in ipairs(members) do
+      local field = grouped[f.book][f.field]
+      if field.proposed or field.accepted or o.deep then
+        local current = (o.now or M.now)(f.book, f.field) or ""
+        if #field.alts == 0 then field.alts[1] = { field = f.field, value = current, source = "live", live = true } end
+        if not out[f.book] then
+          out[f.book] = {}
+          if not books then order[#order + 1] = f.book end
+        end
+        out[f.book][#out[f.book] + 1] = { field = f.field, alts = field.alts, proposed = field.proposed,
+          accepted = field.accepted, revision = f.choice_revision, current = current,
+          stale = f.live ~= current or f.revision ~= f.choice_revision }
+      end
+    end
+  end
+  if books then
+    -- Keep below SQLite's parameter limit, including on older installations.
+    for first = 1, #order, 400 do
+      local ids = {}; for i = first, math.min(#order, first + 399) do ids[#ids + 1] = order[i] end
+      chunk(ids)
+    end
+  else chunk() end
+  local visible = {}; for _, book in ipairs(order) do if out[book] then visible[#visible + 1] = book end end
+  return out, visible
+end
+
+--- A book's fields and alternatives from every contributing review.
+-- Each field has proposed (this review), accepted (shared), current, stale and
+-- alts. Other reviews' alternatives retain review and review_name.
+-- @tparam integer book book id
+-- @tparam[opt] table o review, deep and optional now(book, field) live reader
+-- @treturn table fields containing alternatives, accepted choice and revision
+function M.get(book, o)
+  return (read({book}, o))[book] or {}
+end
+
+--- Every visible field in a review, grouped by book, plus the book order.
+-- Uses bulk membership/candidate queries, in chunks of at most 400 requested books.
+-- @tparam[opt] table o review, deep, optional books in captured order, and optional
+-- now(book, field) live-value reader (defaults to wit.now); rows include current
+-- @treturn table fields keyed by book id
+-- @treturn table book ids in display order
+function M.all(o) return read(o and o.books, o) end
+
+--- Captured review membership, including books with no visible proposals.
+-- @tparam[opt] integer review defaults to current
+-- @treturn table book ids in stable numeric order
+function M.scope(review)
+  review = review or M.current()
   local out = {}
-  for _, f in ipairs(run("SELECT * FROM review_fields WHERE review=? AND book=? ORDER BY field", review, book)) do
-    if f.live == nil then baseline(review, book, f.field); f.live = M.now(book, f.field) or ""; f.revision = choice(book, f.field).revision end
-    local accepted, revision = M.accepted(book, f.field)
-    local alts = run("SELECT w.*,r.name AS review_name FROM wits w LEFT JOIN reviews r ON r.id=w.review"
-        .. " WHERE w.book=? AND w.field=? AND ((w.active=1 AND (? OR w.hidden=0)) OR w.id=?)"
-        .. " ORDER BY (w.review=?) DESC,w.review,w.alt,w.id", book, f.field, o.deep and 1 or 0, accepted and accepted.id, review)
-    local own
-    for _, a in ipairs(alts) do
-      if a.active == 1 and a.review == review and not own then own = a end
-      if accepted and a.id == accepted.id then a.decision = "accept" end
-    end
-    if own or accepted or o.deep then
-      if #alts == 0 then alts[1] = { field = f.field, value = M.now(book, f.field) or "", source = "live", live = true } end
-      out[#out + 1] = { field = f.field, alts = alts, proposed = own, accepted = accepted,
-        revision = revision, stale = f.live ~= (M.now(book, f.field) or "") or f.revision ~= revision }
-    end
+  for _, row in ipairs(run("SELECT book FROM review_books WHERE review=? UNION SELECT book FROM review_fields WHERE review=? ORDER BY book", review, review)) do
+    out[#out + 1] = row.book
   end
   return out
 end
---- Every visible field in a review, grouped by book, plus the book order.
--- @tparam[opt] table o options as for get
--- @treturn table fields keyed by book id
--- @treturn table book ids in display order
-function M.all(o)
-  o = o or {}; local out, books = {}, {}
-  for _, b in ipairs(run("SELECT DISTINCT book FROM review_fields WHERE review=? ORDER BY book", o.review or M.current())) do
-    local fields = M.get(b.book, o)
-    if #fields > 0 then out[b.book] = fields; books[#books + 1] = b.book end
-  end
-  return out, books
-end
+
+--- One review's metadata without calculating every review's counts.
+-- @tparam integer review
+-- @treturn table|nil review row
+function M.info(review) return run("SELECT * FROM reviews WHERE id=?", review)[1] end
+
 --- The books with visible fields in a review.
 -- @tparam[opt] table o options as for get
 -- @treturn table book ids

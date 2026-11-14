@@ -273,12 +273,32 @@ and each file has a `path.*` setting (above) that puts it elsewhere.
 
 ### Changed review values
 
-`propose_batch` defaults to `25` and must be a positive integer. It controls
-how many selected books an interactive proposal review initially shows and how
-many pressing `]` adds. Local preparation may prepare one additional group;
-online requests cover only groups already added. The group size is captured
-when generation starts. The non-review “Propose only” dialog action admits the
-whole selection; headless `:propose` retains its synchronous behavior.
+`review_batch` defaults to `25` and must be a positive integer. It controls
+how many books a review initially loads and how many pressing `]` adds. The same
+limit applies to saved reviews and ongoing proposal operations. Earlier groups
+remain in place. The size is captured when the review panel opens.
+
+`propose_batch` also defaults to `25`, independently of `review_batch`. It sets
+the initial local work group before source lookups begin. Generation yields
+between books and continues over its captured selection independently of review
+loading. Datasets are scanned once for that selection. Online services retain
+their own request batches and pacing. Closing review lets generation continue;
+press `S` to stop the operation. Headless `:propose` remains synchronous.
+
+`review_expand` controls automatic expansion:
+
+| Value | Behavior |
+|---|---|
+| `never` | Load book headings only; expand manually. |
+| `all` | Show all standard fields when a book enters review. |
+| `proposals` | Show proposed fields when a book enters review (default). |
+| `arrival` | Show proposed fields initially and reopen a collapsed book when a new proposal arrives. |
+
+Manual expansion/collapse is respected until another arrival when using
+`arrival`. Repeated refreshes, acceptance changes and score updates do not count
+as arrivals. `x`/`X` toggle all fields for one/all loaded books; `Alt+x`/`Alt+X`
+toggle proposed fields. Expansion preserves the selected field when available;
+collapsing selects the book heading, and reopening restores the remembered field.
 
 `review_changed` is `keep` by default: reopening a review flags changed live
 values or shared accepted choices. Set it to `drop` to remove stale contributions,

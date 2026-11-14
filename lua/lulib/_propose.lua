@@ -376,7 +376,9 @@ end
 evman.add("source_arrived", function(ev)
   for _, review in ipairs(wit.targets(ev.book)) do
     if not require("lulib._generation").source(review.id, ev.book) then
-      M.propose(ev.book, wit.context(review.id) or M.settings(), review.id)
+      local settings = wit.context(review.id) or M.settings()
+      settings.append, settings.evidence = true, true
+      M.propose(ev.book, settings, review.id)
     end
   end
 end)

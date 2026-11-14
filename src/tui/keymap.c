@@ -18,25 +18,35 @@ static const struct { const char *name; uint32_t key; } named[] = {
 
 uint32_t key_from_input(const struct ncinput *ni) {
   uint32_t k = ni->id;
+  unsigned modifiers = ni->modifiers;
+#if NOTCURSES_VERNUM_MAJOR < 4
+  /* ABI 3's legacy escape decoder fills the boolean fields, while extended
+   * keyboard protocols fill modifiers. Accept both representations. */
+  if (ni->alt) modifiers |= NCKEY_MOD_ALT;
+  if (ni->ctrl) modifiers |= NCKEY_MOD_CTRL;
+  if (ni->shift) modifiers |= NCKEY_MOD_SHIFT;
+#endif
 #ifdef NCINPUT_MAX_EFF_TEXT_CODEPOINTS
   /* In the kitty keyboard protocol (ghostty, kitty; not through tmux) a
    * shifted key comes as the key and Shift, with the text it types beside
    * it: ':' is ';' with Shift and the text ':'. The key is what it types
-   * (as it is anyway from a terminal that sends the text alone). Not with
-   * Ctrl or Alt held, which name the key itself (<C-w>, <M-j>). */
+   * (as it is anyway from a terminal that sends the text alone). Alt retains
+   * the typed case, so Alt+x and Alt+X remain distinct; Ctrl names the key. */
   uint32_t typed = ni->eff_text[0];
-  if (!(ni->modifiers & (NCKEY_MOD_CTRL | NCKEY_MOD_ALT)) && !nckey_synthesized_p(k) && typed >= 0x20 &&
+  if (!(modifiers & NCKEY_MOD_CTRL) && !nckey_synthesized_p(k) && typed >= 0x20 &&
       typed != 0x7f && typed <= 0x10ffff && ni->eff_text[1] == 0)
     k = typed;
 #endif
+  if ((modifiers & NCKEY_MOD_ALT) && (modifiers & NCKEY_MOD_SHIFT) && k < 0x80 && isalpha((int)k))
+    k = (uint32_t)toupper((int)k);
   if (k == '\r' || k == '\n') k = NCKEY_ENTER;
   if (k == 0x7f) k = NCKEY_BACKSPACE;
-  if (ni->modifiers & NCKEY_MOD_CTRL) {
+  if (modifiers & NCKEY_MOD_CTRL) {
     if (k < 0x80 && isalpha((int)k)) k = (uint32_t)tolower((int)k);
     k |= KEY_CTRL;
   }
-  if (ni->modifiers & NCKEY_MOD_ALT) k |= KEY_ALT;
-  if ((ni->modifiers & NCKEY_MOD_SHIFT) && ni->id == NCKEY_TAB) k |= KEY_SHIFT;
+  if (modifiers & NCKEY_MOD_ALT) k |= KEY_ALT;
+  if ((modifiers & NCKEY_MOD_SHIFT) && ni->id == NCKEY_TAB) k |= KEY_SHIFT;
   return k;
 }
 

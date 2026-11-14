@@ -84,7 +84,7 @@ const struct setting_def setting_defs[S_COUNT] = {
   [S_PROPOSE_VALUES] = {"propose_values", SETTING_INT, 0, "3", NULL,
                         "values a review shows per field; a deep review shows them all"},
   [S_PROPOSE_BATCH] = {"propose_batch", SETTING_INT, 0, "25", NULL,
-                       "books added to local-first review per request; one additional group is prepared ahead"},
+                       "books in a local proposal work group; review loading uses review_batch"},
   [S_ID_TOP] = {"id_top", SETTING_INT, 0, "4000", NULL,
                 "a DOI or arXiv number this many bytes into a file's text or less is the file's own"},
   [S_SERVER_STOP] = {"server_stop", SETTING_STR, 0, "", NULL,

@@ -318,6 +318,28 @@ static const struct binding *feed_allowed(struct keymap *km, uint32_t key) {
   return keymap_feed_if(km, MODE_NORMAL, key, allow_command, "allowed");
 }
 
+static void test_input_modifiers(void) {
+  ncinput input = {.id = 'x', .modifiers = NCKEY_MOD_ALT};
+  ok(key_from_input(&input) == (KEY_ALT | 'x'), "extended input retains Alt+x");
+  input.modifiers |= NCKEY_MOD_SHIFT;
+  ok(key_from_input(&input) == (KEY_ALT | 'X'), "extended Alt+Shift+x retains uppercase X");
+#ifdef NCINPUT_MAX_EFF_TEXT_CODEPOINTS
+  input.id = '/';
+  input.eff_text[0] = '?';
+  ok(key_from_input(&input) == (KEY_ALT | '?'), "extended Alt punctuation uses the typed symbol");
+#endif
+#if NOTCURSES_VERNUM_MAJOR < 4
+  input = (ncinput){.id = 'x', .alt = true};
+  ok(key_from_input(&input) == (KEY_ALT | 'x'), "legacy escape input retains Alt+x");
+  input.id = 'X';
+  ok(key_from_input(&input) == (KEY_ALT | 'X'), "legacy escape input retains Alt+X");
+  input = (ncinput){.id = 'W', .ctrl = true};
+  ok(key_from_input(&input) == (KEY_CTRL | 'w'), "legacy input retains Ctrl");
+  input = (ncinput){.id = NCKEY_TAB, .shift = true};
+  ok(key_from_input(&input) == (KEY_SHIFT | NCKEY_TAB), "legacy input retains Shift+Tab");
+#endif
+}
+
 static void test_keymap_policy(void) {
   struct keymap km = {0};
   keymap_bind_as(&km, MODE_NORMAL, "xa", "allowed pair", NULL, 0);
@@ -389,6 +411,7 @@ int main(void) {
   test_reentrant();
   test_words();
   test_keymap_policy();
+  test_input_modifiers();
   test_lines();
   printf("C unit tests: %d checks, %d failed\n", checks, fails);
   return fails ? 1 : 0;

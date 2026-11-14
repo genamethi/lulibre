@@ -122,14 +122,25 @@ service is contacted. `test/screens.py` also checks requested pauses and active
 worker cleanup across `:restart-scripts`.
 
 `test/generation.py` checks local-first operations with private libraries and
-canned sources: one-group prefetch, on-request admission, one dataset scan per
-captured scope, deferred online requests, preserved candidate ids and decisions,
-captured settings/review destinations, cancellation and replacement operations.
-External processes and network requests are forbidden. `test/screens.py` shares
-`test/review_fixture.lua` with browser proof and drives the real proposal command:
-the panel opens before blocked preparation, late witnesses preserve selection,
+canned sources: work independent of review loading, one dataset scan per captured
+scope, covered identifiers avoiding online requests, preserved candidate ids and
+decisions, captured choices/destinations, cancellation, failures and cached misses.
+The C unit suite covers legacy and extended Alt modifiers, shifted Alt case
+and legacy Ctrl/Shift+Tab input. External processes and network requests are
+forbidden. `test/review_loading.py`
+compares bulk state against the preceding per-field reader, including archived
+accepted references, manual blanks, hidden fields, stale/migrated baselines and
+cleared revisions. A synthetic 2,004-field review checks that membership/candidate query counts grow
+with book chunks, not fields. Live values still use the native field reader,
+with one read per displayed field in each build. It also exercises saved-review loading, unseen
+arrivals, acknowledgements, pending status and all four expansion policies.
+File timestamps are refreshed after reindexing; explicit additional-source
+requests retain progress across panel reopening, reject duplicate starts and
+settle on completion or cancellation, including cancellation before a first slice.
+`test/screens.py` drives the real proposal command and Alt expansion bindings:
+review opens before blocked work, headers expose late hidden-field arrivals,
 Space reaches appended alternatives, and expansion restores the live-field
-cursor while the next group is added on request. All state is temporary.
+cursor while the next saved group is loaded on request. All state is temporary.
 
 `test/providers.py` replays cut-down public Crossref, zbMATH, OpenAlex and
 Open Library responses from `test/fixtures/providers/`. It checks malformed

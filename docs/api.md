@@ -361,10 +361,12 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 |---|---|
 | `wit.set(book, wits [, review])` | replaces active contributions, preserving accepted references: each `{field=, value=, source=, score=, agree=, disagree=, file=, start=, stop=, hidden=}`, a field's in rank order |
 | `wit.extend(book, wits [, review])` | append late contributions, deduplicating by value and provenance; existing candidate ids, ranks, accepted choices and baselines remain intact |
-| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, shared `accepted`, and `stale`; alternatives include `review` and `review_name` |
+| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, shared `accepted`, `current`, and `stale`; alternatives include `review` and `review_name` |
 | `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | select a shared candidate, reject a contribution, or follow the live value |
 | `wit.write([review])` | waits: writes a snapshot for the review's fields; returns batch and field count; clears only submitted revisions, preserving newer choices |
 | `wit.current()` `wit.open(review)` `wit.new([name])` `wit.name(review, name)` `wit.discard(review)` `wit.reviews()` `wit.books([{review=, deep=}])` | the reviews |
+| `wit.all([{review=, deep=, books=, now=}])` | bulk field state keyed by book plus book order; books restricts reads in captured order, in chunks of at most 400; now(book, field) optionally supplies a live-value reader |
+| `wit.scope([review])` / `wit.info(review)` | captured membership including books with no visible proposals / review metadata without aggregate counts |
 | `wit.accepted(book, field)` | the shared accepted candidate (or nil) and monotonic revision |
 | `wit.manual(review, book, field, value)` | create and accept a manual candidate |
 | `wit.prepare(review [, books])` / `wit.prepare_from(review [, books])` | snapshot shared decisions / this review's own suggestions without writing; pass the snapshot to `wit.write` after confirmation |
@@ -374,8 +376,10 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `lulib._propose.changed(review)` | regenerate only changed fields using captured choices; returns count or nil and reason if choices are unavailable |
 | `wit.prune([review])` | drops the proposals whose value the record now holds |
 | `lulib._propose.propose(book, w [, review])` | waits: rank the book's values, reading only what was not kept, and keep them in the captured review; `w` is `lulib._propose.settings()` |
-| `lulib._generation.new(ids, settings, review [, {all=, accept=}])` / `start(operation)` | capture scope and settings, then start after creating the review panel; all admits the whole scope, accept is a guarded empty-field threshold |
-| `lulib._generation.more(review)` / `cancel(review)` | admit the next captured group / cancel the operation's own producers, leaving shared service workers available |
+| `lulib._generation.new(ids, settings, review [, {accept=}])` / `start(operation)` | capture scope and settings, then start after creating the review panel; accept is a guarded empty-field threshold; work admission is independent of review loading |
+| `lulib._generation.cancel(review)` | cancel the operation's own producers, leaving shared service workers available |
+| `lulib._generation.enrich(review, ids)` | start additional sources for captured books without replacing review scope or choices; false when already running; readiness survives panel closure and cancel stops this work too |
+| `lulib._generation.book_status(review, book)` | detached pending/failed/cancelled flags for a book, including local work, lookups and reranking |
 | `lulib._generation.status(review)` / `summary(review)` | detached per-book readiness snapshot / lightweight progress sentence; nil without a session operation |
 | `lulib._generation.get(review)` / `source(review, book)` | internal live operation / route a source update using its captured settings; get returns mutable Lua-owned state |
 | `lulib._ids` | a file's identifiers, and which are its own: `in_text`, `in_metadata`, `in_name`, `of`, `book`; `finders`, what finds them, each kept apart: add yours and only it runs |
@@ -623,3 +627,12 @@ waiting for actions; it also runs when focusing an already open list. Use it to
 start work that must follow panel creation. `cursor()` may return a logical item
 key after publication to select it and refresh its evidence. Returning nil keeps
 the current selection and viewport.
+
+`uiman.list` also accepts `on_select(item, row)`, called for delivered selection
+moves and updates. Returning true republishes state changed by acknowledging
+arrivals. The callback receives the actual item, and must not assume a row is
+visible merely because it is present in the list's data.
+
+A list's refresh callback may return false to suppress publication for an
+unrelated event. Review uses this for proposals outside its loaded book groups;
+operation-wide progress is published at work-group boundaries.
