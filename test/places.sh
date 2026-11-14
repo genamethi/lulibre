@@ -37,6 +37,14 @@ keymap.set("console", "c", "clear", { hidden = true })
 scrnman.set("console", { hint = { "close" } })
 keymap.set("list", "Y", "echo in the list")
 keymap.set("preview", "Y", "echo in the preview")
+cmdman.create("layoutreview", function()
+  local wit = require "wit"
+  local r=wit.new("layout fixture")
+  wit.set(2,{{field="title",value="Lecture notes on additive number theory",source="fixture"},
+    {field="identifier:isbn",value="9780000000002",source="fixture"}},r)
+  setman.set("review_expand","all")
+  require("lulib._review").open({2},{review=r})
+end)
 setman.create("mine.colour", { default = "red", choices = { "red", "blue" }, help = "a colour of mine" })
 scrnman.set("pager", { hint = {} })
 scrnman.create("ptab", { title = "Tabbed", tab = true })
@@ -294,6 +302,26 @@ sleep 0.4
 check "the console's bar shows the hint scrnman.set gave it" sh -c "$T capture-pane -p -t s | grep 'console' | grep -q 'q close' && ! $T capture-pane -p -t s | grep -q 'e errors'"
 $T send-keys -t s '`'
 sleep 0.3
+# The ordinary one-preview review arrangement and its expanded identifiers.
+open layoutreview "review: layout fixture"
+set -- $(at "review information and evidence")
+check "review information occupies the upper left" test "$1" -le 3 -a "$2" -le 3
+set -- $(at "TXT")
+check "one preview occupies the upper right at roughly forty percent width" test "$1" -lt 10 -a "$2" -ge 70 -a "$2" -le 75
+set -- $(at "review: layout fixture")
+check "review occupies approximately the bottom thirty percent" test "$1" -ge 20 -a "$1" -le 23 -a "$2" -le 3
+sleep 0.5
+check "page passages appear in the information pane" sh -c "$T capture-pane -p -t s | head -18 | cut -c1-70 | grep -q 'page 1'"
+$T send-keys -t s G k
+sleep 0.3
+check "expanded review shows a proposed identifier" sh -c "$T capture-pane -p -t s | grep -q 'id:isbn'"
+$T send-keys -t s k
+sleep 0.3
+check "expanded review shows the live DOI identifier" sh -c "$T capture-pane -p -t s | grep -q 'id:doi'"
+close
+check "closing review restores the library list" sh -c "! $T capture-pane -p -t s | grep -q 'review information and evidence'"
+$T send-keys -t s ":lua uiman.jump(1)" Enter
+sleep 0.3
 # the preview and the console where scrnman.set says
 $T send-keys -t s ":lua scrnman.set('preview', { place = { kind = 'band', size = 0.4 } })" Enter
 sleep 0.4
@@ -306,6 +334,7 @@ sleep 0.4
 check "the console opens where scrnman.set says" sh -c "$T capture-pane -p -t s | grep -q '╭'"
 $T send-keys -t s '`'
 sleep 0.3
+wait_for "Tabbed" || true
 check "the bar has a tab for a tab screen" sh -c "$T capture-pane -p -t s | head -1 | grep -q 'Tabbed'"
 open ptab P-tab
 $T send-keys -t s ":source library" Enter

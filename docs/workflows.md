@@ -124,14 +124,14 @@ another pane pastes the same way.
 
 `gp` (`:propose`) opens review immediately, then reads the selected files for
 local proposals. Review initially loads up to `review_batch` books (25 by
-default). Press `]` to load another group; earlier rows remain in place. This
+default). Press `Alt+n` to load another group; earlier rows remain in place. This
 also applies when reopening saved results with `gr` (`:review`). Saved reviews
 keep the existing filter to books with visible proposals; an active operation
 also keeps headings for books still being prepared. Proposal work
 continues independently of which groups are loaded, yielding between books.
 Closing review lets generation continue; press `S` in review to stop it.
 Actions over the review view, including selecting or writing its suggestions,
-apply to the loaded books. Further groups remain available through `]`.
+apply to the loaded books. Further groups remain available through `Alt+n`.
 
 After the first local work group (`propose_batch`, also 25 by default), cached
 answers and datasets on this machine contribute more choices. Each dataset is
@@ -195,6 +195,17 @@ scoring under `propose_min` or, where the field has a value, under
 records the pages did not bear out. Later sources may append further qualifying
 values without removing earlier alternatives to enforce that initial limit.
 
+Review puts information and page evidence in the upper left, with the preview
+in the upper right (60/40 by default), and the field list across the bottom
+(about 30% of the height). The information pane shows the selected value,
+live and accepted values, its source and a matching passage with a page number.
+Press `i` on a field to jump to that passage. Evidence comes from indexed text;
+a changed file or selected book requires choosing the evidence again. `[` and
+`]` turn preview pages from any review pane.
+
+Expanding all fields includes live identifiers as separate `id:doi`, `id:isbn`,
+and other identifier rows. Proposed identifiers use those same field identities.
+
 In review, one row per field:
 
 | Key | |
@@ -219,7 +230,8 @@ In review, one row per field:
 | `p` | drop the proposals whose value the record now holds (`review_prune` does so by itself) |
 | `x` / `X` | expand or collapse all fields for this book / all loaded books |
 | `Alt+x` / `Alt+X` | expand or collapse only proposed fields for this book / all loaded books |
-| `]` | load the next group of review books |
+| `Alt+n` | load the next group of review books |
+| `i` | show the selected value’s matching passage in the preview |
 | `S` | stop this review's proposal generation |
 | `q` | close |
 

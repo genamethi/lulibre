@@ -4,6 +4,7 @@
 -- @library lulib._review
 local bookman = require "bookman"
 local check = require "lulib._check"
+local evidence = require "lulib._evidence"
 local kept = require "lulib._kept"
 local propose = require "lulib._propose"
 local wit = require "wit"
@@ -29,7 +30,7 @@ local function alternative(a)
 end
 
 --- Field order when a book is expanded; newly encountered fields append.
-M.fields = { "title", "authors", "pubdate", "tags", "publisher", "series", "series_index", "languages" }
+M.fields = { "title", "authors", "pubdate", "tags", "publisher", "series", "series_index", "identifiers", "languages" }
 
 --- Page-evidence badges, independent of candidate confidence.
 -- Full coverage, partial coverage, neither value, current value only, both, unknown.
@@ -87,11 +88,13 @@ own.screen = {
     { "expand_all", "X", "expand or collapse all visible books" },
     { "expand_proposals", "<M-x>", "expand or collapse this book's proposed fields" },
     { "expand_proposals_all", "<M-X>", "expand or collapse proposed fields for all loaded books" },
-    { "more", "]", "load the next group of books" },
+    { "more", "<M-n>", "load the next group of books" },
+    { "evidence", "i", "show the selected value's evidence on its page" },
     { "stop", "S", "stop proposal generation for this review" },
   },
-  hint = { "accept", "edit", "next", "write", "expand", "more", "recall" },
-  views = { about = { kind = "band", size = 0.3 } }, -- what is known of the row's value
+  hint = { "accept", "edit", "next", "write", "expand", "evidence", "more", "recall" },
+  place = { kind = "band", size = 0.3 },
+  views = { about = { kind = "over" } }, -- information and evidence beside the preview
 }
 -- those that are about the review and not a row
 own.whole = { write = true, sync = true, deep = true, name = true, recall = true, fresh = true, discard = true, add = true,
@@ -110,6 +113,11 @@ local function expand(e, view, mode, all)
   return true
 end
 own.actions = {
+  evidence = function(e, alt)
+    local result = evidence.find(e.book, e.field, alt.edited or alt.value, alt)
+    if not result.location then uiman.notify(result.reason or "No matching passage in indexed text."); return true end
+    return uiman.preview(e.book, result.location)
+  end,
   expand = function(e, _, view)
     if not e.book then return true end
     return expand(e, view, "all")
@@ -247,22 +255,24 @@ function own.label(r)
 end
 
 -- how much of a value is on the book's file's pages, as words
-function own.on_pages(book, field, value)
-  local file = kept.file_of(book)
-  if not file then return "no file" end
-  if file.usable == false then return "its text can't be read" end
-  local k <close> = kept.open(file.id, file.indexed)
-  local text <close> = kept.reader(file)
-  local found, words = check.count(field, value, k, text)
-  if not found then return "no text" end
-  return ("%d of %d word%s found"):format(found, words, words == 1 and "" or "s")
+function own.on_pages(book, field, value, alt)
+  local result = evidence.find(book, field, value, alt)
+  if not result.found then return result.reason end
+  return ("%d of %d word%s found"):format(result.found, result.words, result.words == 1 and "" or "s")
 end
 
---- What the band under the list says of a row: the value in view, what the
+--- What the information pane says of a row: the value in view, what the
 -- record has, where it came from, what the pages say, and the other values.
 -- @treturn {table,...} rows of `{ label, text, style= }`
 function M.about(e)
-  if not e.alts then return { { "", e.head or e.note or "" },
+  if not e.alts then
+    local book = e.book and bookman.get(e.book)
+    local ids = {}
+    for kind, value in pairs(book and book.idents or {}) do ids[#ids + 1] = kind .. ":" .. value end
+    table.sort(ids)
+    return { { "", e.head or e.note or "" },
+    { "authors", book and book.authors or "" },
+    { "identifiers", table.concat(ids, "; ") },
     { "background", "⟳ preparing or retrieving proposals; ✦ unvisited arrivals; ! failure" },
     { "badges", "✓ accepted; ● all words found; ◐ some words; ○ no words; = both values; ✗ current only; · unchecked; ! changed" } } end
   local alt = e.alts[e.i]
@@ -273,8 +283,17 @@ function M.about(e)
     { "accepted", e.accepted and (e.accepted.edited or e.accepted.value) or "(live value)" },
     { "review", tostring(alt.review_name or alt.review or "manual") },
     { "from", ("%s   %s%s"):format(alt.source, shown_score(alt.score), alt.hidden == 1 and "   (a review doesn't show it)" or "") },
-    { "the pages", get("on_pages")(e.book, e.field, value) },
+    { "the pages", get("on_pages")(e.book, e.field, value, alt) },
   }
+  local result = evidence.find(e.book, e.field, value, alt)
+  if result.location then
+    local first = true
+    for line in result.passage:gmatch("[^\n]+") do
+      rows[#rows + 1] = { first and ("page " .. result.location.page) or "", line }
+      first = false
+    end
+    rows[#rows + 1] = { "navigate", "Show this passage with the review’s evidence action." }
+  end
   if e.stale then rows[#rows + 1] = { "changed", "Current value changed since review.", style = "warn" } end
   if alt.agree then rows[#rows + 1] = { "agrees", alt.agree } end
   if alt.disagree then rows[#rows + 1] = { "differs", alt.disagree } end
@@ -292,7 +311,8 @@ function M.cells(entry, current)
   local mark = (entry.accepted and alt.id == entry.accepted.id or alt.decision == "accept") and "✓"
     or alt.decision == "reject" and "×" or " "
   mark = mark .. (entry.badge or M.marks.silent) .. (entry.stale and "!" or "")
-  return { mark, entry.field, current or "", entry.accepted and (entry.accepted.edited or entry.accepted.value) or "",
+  local label = entry.field:gsub("^identifier:", "id:")
+  return { mark, label, current or "", entry.accepted and (entry.accepted.edited or entry.accepted.value) or "",
     (alt.edited or alt.value) == "" and "(blank)" or alt.edited or alt.value, which, shown_score(alt.score),
     alt.source .. (alt.review and (" [review " .. alt.review .. "]") or "") }
 end
@@ -376,6 +396,7 @@ function M.open(books, o)
     local auto = setman.get("review_expand")
     for _, book in ipairs(view.order) do
       local fields, byfield, present = all[book] or {}, {}, {}
+      local metadata = bookman.get(book)
       local nproposals, nfields = 0, 0
       local known = view.known[book]
       local unseen = view.unseen[book] or {}; view.unseen[book] = unseen
@@ -416,13 +437,21 @@ function M.open(books, o)
         proposals = nproposals, fields = nfields, new_proposals = new, new_fields = new_fields,
         pending = state and state.pending or false,
         head = (mode == "closed" and "▸ " or "▾ ") .. symbols .. news .. book .. "  " .. counts
-          .. " — " .. (bookman.get(book, "title") or "") .. (state and state.cancelled and " — stopped" or "") }
+          .. " — " .. (metadata and metadata.title or "") .. (state and state.cancelled and " — stopped" or "") }
       local order = view.field_order[book] or {}; view.field_order[book] = order
       local known_fields = {}; for _, field in ipairs(order) do known_fields[field] = true end
       local function add(field)
         if not known_fields[field] then known_fields[field] = true; order[#order + 1] = field end
       end
-      for _, field in ipairs(M.fields) do if byfield[field] or mode == "all" then add(field) end end
+      for _, field in ipairs(M.fields) do
+        if field == "identifiers" then
+          local kinds = {}
+          if mode == "all" then for kind in pairs(metadata and metadata.idents or {}) do kinds[#kinds + 1] = kind end end
+          table.sort(kinds)
+          for _, kind in ipairs(kinds) do add("identifier:" .. kind) end
+          for _, f in ipairs(fields) do if f.field:match("^identifier:") then add(f.field) end end
+        elseif byfield[field] or mode == "all" then add(field) end
+      end
       for _, field in ipairs(fields) do add(field.field) end
       local file
       if mode ~= "closed" then
@@ -487,7 +516,7 @@ function M.open(books, o)
     return "review"
   end
   uiman.list {
-    title = title, screen = "review", follow = true, pass = "preview yank",
+    title = title, screen = "review", follow = true,
     columns = { { "", 3 }, { "Field", 12 }, "Live", "Accepted", "Proposed", { "Choice", 6 }, { "Score", 5 }, { "From", 14 } },
     items = entries,
     on_open = o and o.on_open,
@@ -513,7 +542,7 @@ function M.open(books, o)
       return r
     end,
     actions = actions,
-    band = { view = "about", title = "the row under the cursor", rows = function(e) return M.about(e) end },
+    band = { view = "about", title = "review information and evidence", rows = function(e) return M.about(e) end },
     refresh = {
       proposed = function(ev)
         if ev.book then

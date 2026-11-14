@@ -140,6 +140,9 @@ int keymap_starts_if(const struct keymap *km, unsigned mode, uint32_t key, keyma
 /* A command binding's first word belongs to this whitespace-separated list.
  * Function bindings have no command word and return false. */
 int keymap_command_in(const struct binding *b, const char *commands);
+/* Probe a sequence without mutating pending state; longer reports a prefix. */
+const struct binding *keymap_match(const struct keymap *km, unsigned mode, const uint32_t *keys, int n,
+                                  keymap_allow_fn allow, const void *ud, int *longer);
 void keymap_free(struct keymap *km);
 /* For a hint on screen: the keys the global keymap has for a command line
  * in normal mode, or ":command" when it has none. The text is good until
@@ -178,6 +181,8 @@ enum { FA_EDIT = 1, FA_DROP, FA_WRITE };
 enum { CA_UP = 1, CA_DOWN, CA_HALF_UP, CA_HALF_DOWN, CA_TOP, CA_FOLLOW, CA_ERRORS, CA_WARNINGS, CA_NOTICES,
        CA_EVERYTHING, CA_CLEAR, CA_CLOSE };
 #define CTX_PENDING (-1) /* the key may be the first of two: wait for the next */
+/* Probe without consuming keys; only=0 admits every action. */
+int ctx_match(int ctx, const uint32_t *keys, int n, uint32_t leader, int only, int *longer);
 
 void ctx_defaults(void);
 void ctx_free(void);
@@ -455,6 +460,8 @@ struct node *wm_find(struct tui *t, const struct view_class *cls);
 
 /* ----------------------------------------------------------- view_preview.c */
 
+int preview_locate(struct tui *t, sqlite3_int64 book, sqlite3_int64 file, long long stamp,
+                   int page, const char *needle, double y, const char **error);
 void preview_scroll(struct tui *t, int delta);
 void preview_page(struct tui *t, int delta);
 void preview_pan(struct tui *t, int delta);
@@ -533,8 +540,13 @@ void panel_set_place(struct panel *p, int place);
 void panel_set_view_of(struct panel *p, int place);
 int panel_place(const struct panel *p); /* -1 for none */
 void panel_set_pass(struct panel *p, const char *commands);
-int panel_passes(const struct panel *p, uint32_t key);
 int panel_allows_binding(const struct binding *b, const void *panel);
+struct panel *panel_view_owner(struct tui *t);
+int panel_match(struct panel *p, const uint32_t *keys, int n, int *place, int *longer);
+void panel_dispatch(struct panel *p, int place, int action, const uint32_t *keys, int n);
+int panel_search_key(struct tui *t, struct panel *p, uint32_t key);
+void console_action(struct tui *t, void *state, int action);
+void pager_action(struct tui *t, void *state, int action);
 void panel_unref(struct panel *p);  /* the opener's reference */
 int panel_is_open(const struct panel *p);
 void panel_on_event(struct panel *p, panel_event_fn *fn, void *ud);
@@ -604,8 +616,6 @@ struct panel_position panel_position(const struct panel *p);
 void panel_restore(struct panel *p, struct panel_position *position);
 
 void panel_set_cursor(struct panel *p, int row);
-/* Returns 1 if the key was the panel's. */
-int panel_key(struct tui *t, struct panel *p, uint32_t key);
 /* The mouse: a click on the panel's line `line` (0 is its bar), the wheel. */
 void panel_click(struct panel *p, int line, int x);
 /* The whole text of the cell drawn at a screen position (r is the panel's
@@ -776,6 +786,7 @@ struct tui {
    * Tab and Esc go back to them (wm_focus_panel, wm_focus_back); found again
    * by wm_leaf_of, so one that has closed is simply not found */
   void *last_window, *last_panel;
+  void *key_scope; /* identity only: normal-mode prefixes end when focus changes */
   /* a terminal paste in progress (input.c): keys held while they might be one
    * of its markers, and the text between the markers */
   struct ncinput held[6];
@@ -930,7 +941,6 @@ void guides_forget(void); /* the index (at the end) */
 /* Put text on the message line without logging it (tui_msg logs first). */
 void tui_show_msg(struct tui *t, int error, const char *text);
 /* The console window (view_console.c): its keys when focused, the wheel. */
-int console_key(struct tui *t, void *state, uint32_t key);
 void console_wheel(void *state, int delta);
 void tui_start_index(struct tui *t, int force);
 /* Reads one file as far as a page. */

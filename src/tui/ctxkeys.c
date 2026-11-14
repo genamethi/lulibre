@@ -477,6 +477,23 @@ int ctx_bind(const char *ctx, const char *spec, const char *action, const char *
   return -1;
 }
 
+int ctx_match(int ctx, const uint32_t *keys, int n, uint32_t leader, int only, int *longer) {
+  int exact = 0;
+  *longer = 0;
+  for (int i = nbinds - 1; i >= 0; i--) {
+    if (binds[i].ctx != ctx || binds[i].nkeys < n || (only && binds[i].action != only)) continue;
+    int match = 1;
+    for (int k = 0; k < n; k++) {
+      uint32_t wanted = binds[i].keys[k] == KEY_LEADER ? leader : binds[i].keys[k];
+      if (wanted != keys[k]) { match = 0; break; }
+    }
+    if (!match) continue;
+    if (binds[i].nkeys > n) *longer = 1;
+    else if (!exact) exact = binds[i].action;
+  }
+  return exact;
+}
+
 int ctx_feed(int ctx, uint32_t *pending, uint32_t key) {
   if (pending && *pending) {
     uint32_t first = *pending;

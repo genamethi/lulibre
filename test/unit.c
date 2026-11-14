@@ -400,6 +400,43 @@ static void test_lines(void) {
   ok(n == 1 && len[0] == 15, "the last line keeps its space, where the answer is typed");
 }
 
+static void test_sequence_matching(void) {
+  struct keymap km = {0};
+  ctx_defaults();
+  keymap_bind_as(&km, MODE_NORMAL, "gr", "review", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "t", "allowed exact", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "tt", "blocked longer", NULL, 0);
+  keymap_bind_as(&km, MODE_NORMAL, "Y", "normal", NULL, 0);
+  keymap_bind_as(&km, MODE_PREVIEW, "Y", "preview", NULL, 0);
+  uint32_t keys[] = {'g', 'r'};
+  int more = 0;
+  ok(!ctx_match(KC_PANEL, keys, 1, 0, 0, &more) && more, "panel gg admits a shared g prefix");
+  ok(!keymap_match(&km, MODE_NORMAL, keys, 1, NULL, NULL, &more) && more,
+     "global gr matches the same pending prefix without consuming it");
+  ok(!ctx_match(KC_PANEL, keys, 2, 0, 0, &more) && !more, "gr is not a panel action");
+  const struct binding *b = keymap_match(&km, MODE_NORMAL, keys, 2, NULL, NULL, &more);
+  eq(b ? b->command : NULL, "review", "gr completes after a local shared prefix");
+  keys[1] = 'g';
+  ok(ctx_match(KC_PANEL, keys, 2, 0, 0, &more) == PA_TOP && !more, "gg remains panel navigation");
+  keys[0] = 't';
+  b = keymap_match(&km, MODE_NORMAL, keys, 1, allow_command, "allowed", &more);
+  ok(b && !more, "a filtered longer sequence cannot delay an allowed exact key");
+  keys[0] = 'Y';
+  b = keymap_match(&km, MODE_NORMAL | MODE_PREVIEW, keys, 1, NULL, NULL, &more);
+  eq(b ? b->command : NULL, "preview", "focused preview bindings override normal bindings");
+  char *error = NULL;
+  ok(ctx_bind("panel", "<Leader>t", "top", NULL, 0, &error) == 0, "panel actions can use the leader");
+  free(error);
+  keys[0] = ','; keys[1] = 't';
+  ok(ctx_match(KC_PANEL, keys, 2, ',', 0, &more) == PA_TOP, "local matching resolves the current leader");
+  keys[0] = 'w';
+  ok(!ctx_match(KC_FORM, keys, 1, 0, FA_EDIT, &more) && !more,
+     "direct forms leave staged write keys to their screen");
+  ok(km.npending == 0, "probing scopes never changes the pending sequence");
+  ctx_free();
+  keymap_free(&km);
+}
+
 int main(void) {
   test_version();
   test_util();
@@ -411,6 +448,7 @@ int main(void) {
   test_reentrant();
   test_words();
   test_keymap_policy();
+  test_sequence_matching();
   test_input_modifiers();
   test_lines();
   printf("C unit tests: %d checks, %d failed\n", checks, fails);

@@ -103,6 +103,7 @@ void picker_open(struct tui *t, struct picker *p) {
     else tui_prompt_cancel(t);
   }
   t->picker = p;
+  t->km->npending = 0;
   t->mode = MODE_PICKER;
   wm_float(t, &view_picker, p, 0, FLOAT_BARE);
   le_set(&p->query, "");

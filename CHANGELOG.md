@@ -6,6 +6,9 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Restored review information and page passages above the field list, beside a single preview (60/40 above, about 30% below). Added evidence-page navigation on `i` and expanded live identifier rows. Moved next-group loading to Alt+n so brackets always page the preview.
+- Unified normal key sequence matching across panels, forms, preview, console and pager. Normal bindings are available across a view, auxiliary panes inherit screen actions and the selected book, and local navigation, prompt input and explicit custom-panel restrictions retain precedence.
+
 - Bulk-loaded review memberships, candidates and shared choices instead of querying each field separately. Saved and active reviews load configurable groups (`review_batch`, default 25); proposal work and provider request batches proceed independently. Reused evidence caches and live values while constructing rows.
 - Fixed Alt bindings with legacy terminal escape codes and preserved shifted Alt letter case.
 - Added book-heading proposal/field counts, pending-source indicators and unvisited-arrival counts. Added Alt+x/Alt+X for proposed-field expansion and `review_expand` policies `never`, `all`, `proposals` and `arrival`, preserving selection and manual expansion choices.

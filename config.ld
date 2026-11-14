@@ -31,6 +31,7 @@ file = {
 	"lua/lulib/_kept.lua",
 	"lua/lulib/_ids.lua",
 	"lua/lulib/_check.lua",
+	"lua/lulib/_evidence.lua",
 	"lua/lulib/_review.lua",
 	"lua/lulib/_verify.lua",
 	"lua/lulib/_recheck.lua",

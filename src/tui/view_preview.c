@@ -26,7 +26,9 @@ struct pstate {
   char *title, *authors, *tags, *pub, *idents, *year;
   char *custom; /* the custom fields (#partof ...), as one line; NULL when none */
   char *unsynced; /* which of them calibre lacks or holds otherwise; NULL when none */
-  sqlite3_int64 file;
+  sqlite3_int64 file, pinned_file;
+  int seek_text;
+  double seek_image_y;
   char *fpath, *fmt, *ferror, *etitle, *eauthor;
   int fstatus, npages, indexed;
   int first_text; /* first indexed page with text worth showing; 0 if none */
@@ -114,6 +116,8 @@ static void load_page(struct pstate *ps) {
   ps->wrap_w = 0;
   ps->scroll = ps->scroll_px = ps->scroll_x = 0;
   ps->plane_valid = 0;
+  ps->seek_text = 0;
+  ps->seek_image_y = -1;
   if (!ps->file) return;
   if (sqlite3_prepare_v2(ps->t->app->db.h, "SELECT text FROM pages WHERE file = ? AND page = ?", -1,
                          &st, NULL) != SQLITE_OK)
@@ -128,6 +132,7 @@ static void load_page(struct pstate *ps) {
 static void load_book(struct pstate *ps, sqlite3_int64 id) {
   sqlite3 *h = ps->t->app->db.h;
   sqlite3_stmt *st;
+  if (ps->book != id) ps->pinned_file = 0;
   clear_book(ps);
   ps->book = id;
   ps->page = 1;
@@ -171,9 +176,11 @@ static void load_book(struct pstate *ps, sqlite3_int64 id) {
   if (sqlite3_prepare_v2(h,
                          "SELECT f.id, f.path, f.format, f.outcome, f.error, f.npages,"
                          " (SELECT count(DISTINCT page) FROM lines l WHERE l.file = f.id), f.emb_title,"
-                         " f.emb_author FROM files f WHERE f.book = ? ORDER BY " DB_BOOK_FILE_ORDER("f.") " LIMIT 1",
+                         " f.emb_author FROM files f WHERE f.book = ? AND (?=0 OR f.id=?) ORDER BY " DB_BOOK_FILE_ORDER("f.") " LIMIT 1",
                          -1, &st, NULL) == SQLITE_OK) {
     sqlite3_bind_int64(st, 1, id);
+    sqlite3_bind_int64(st, 2, ps->pinned_file);
+    sqlite3_bind_int64(st, 3, ps->pinned_file);
     if (sqlite3_step(st) == SQLITE_ROW) {
       ps->file = sqlite3_column_int64(st, 0);
       ps->fpath = col(st, 1);
@@ -593,6 +600,11 @@ static void draw(struct tui *t, void *state, struct rect r, int focused) {
     return;
   }
   if (have_image && !overlay) {
+    if (ps->seek_image_y >= 0) {
+      ps->scroll_px = (int)(ps->seek_image_y * ps->img.h) - body.h * ps->cell_h / 3;
+      ps->seek_image_y = -1;
+      ps->plane_valid = 0;
+    }
     draw_image(ps, body, imode);
     return;
   }
@@ -638,6 +650,7 @@ static void draw(struct tui *t, void *state, struct rect r, int focused) {
     return;
   }
   wrap(ps, w);
+  if (ps->seek_text) { ps->scroll = caret_line(ps) - body.h / 3; ps->seek_text = 0; }
   int max_scroll = ps->nwl - body.h;
   if (max_scroll < 0) max_scroll = 0;
   if (ps->scroll > max_scroll) ps->scroll = max_scroll;
@@ -947,6 +960,39 @@ int preview_position(struct tui *t, sqlite3_int64 *book, int *page, int *indexed
   *book = ps->book;
   *page = ps->page;
   *indexed = ps->indexed;
+  return 1;
+}
+
+int preview_locate(struct tui *t, sqlite3_int64 book, sqlite3_int64 file, long long stamp,
+                   int page, const char *needle, double y, const char **error) {
+  struct pstate *ps = target(t);
+  sqlite3_int64 current = t->peek ? t->peek : rows_current(t);
+  struct panel *owner = panel_view_owner(t);
+  if (owner) panel_points_at(owner, &current);
+  if (!ps || current != book) { *error = "The selected book changed. Choose the evidence again."; return 0; }
+  sqlite3_stmt *st;
+  if (sqlite3_prepare_v2(t->app->db.h, "SELECT indexed_at FROM files WHERE id=? AND book=?", -1, &st, NULL) != SQLITE_OK) {
+    *error = "Could not read the indexed file."; return 0;
+  }
+  sqlite3_bind_int64(st, 1, file); sqlite3_bind_int64(st, 2, book);
+  int valid = sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int64(st, 0) == stamp;
+  sqlite3_finalize(st);
+  if (!valid) { *error = "The indexed file changed. Choose the evidence again."; return 0; }
+  if (ps->book != book) { load_book(ps, book); }
+  if (ps->file != file || ps->rows_gen != t->rows.gen) {
+    ps->pinned_file = file; load_book(ps, book); ps->rows_gen = t->rows.gen;
+  }
+  int last = ps->npages > 0 ? ps->npages : ps->indexed;
+  if (page < 1 || page > last) { *error = "The evidence page is no longer available."; return 0; }
+  ps->page = page; load_page(ps);
+  const char *at = ps->text && needle && *needle ? strstr(ps->text, needle) : NULL;
+  if (at) {
+    ps->caret = at - ps->text;
+    ps->sel_lo = ps->caret; ps->sel_hi = ps->caret + (long)strlen(needle);
+    ps->seek_text = 1;
+  }
+  ps->seek_image_y = y >= 0 && y <= 1 ? y : -1;
+  t->settled = 1; tui_dirty(t);
   return 1;
 }
 

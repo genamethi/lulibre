@@ -171,6 +171,45 @@ cmdman.create("demowits", function()
                           { field = "title", value = "Second Title", source = "crossref" } })
   note("wits")
 end)
+
+-- One preview, a review book outside the main cursor, and three indexed pages.
+local proof_location
+cmdman.create("evidencereview", function()
+  local sql, sqlite = require "sql", require "lsqlite3"
+  local db = sql.open(setman.get("path.indexdb"), sqlite.OPEN_READWRITE)
+  local file = require("bookman").files(2)[1]
+  sql.run(db, "UPDATE files SET npages=3,indexed_at=900001 WHERE id=?", file.id)
+  for page=2,3 do
+    sql.run(db, "INSERT OR REPLACE INTO lines(file,page,n,text,size,flags,x0,y0,x1,y1) VALUES(?,?,0,?,12,0,0,0,400,20)",
+      file.id, page, page==3 and "Needle Evidence Phrase on the final page" or "A different middle page without the proposed title")
+  end
+  local wit = require "wit"
+  local previous = wit.current()
+  local id = wit.new("evidence fixture")
+  wit.set(2, {{field="title",value="Needle Evidence Phrase",source="fixture",file=file.id},
+    {field="identifier:isbn",value="9780000000002",source="fixture"}}, id)
+  proof_location = require("lulib._evidence").find(2,"title","Needle Evidence Phrase").location
+  local old = setman.get("review_expand"); setman.set("review_expand","all")
+  require("lulib._review").open({2},{review=id})
+  setman.set("review_expand",old)
+  wit.discard(id); wit.open(previous)
+  note("evidence review closed")
+end)
+cmdman.create("previewproof", function(o)
+  local p=uiman.preview()
+  note("preview|"..o.args.."|"..tostring(p and p.book).."|"..tostring(p and p.page))
+end)
+cmdman.create("staleevidence", function()
+  local changed={};for k,v in pairs(proof_location) do changed[k]=v end
+  changed.stamp=changed.stamp+1
+  local ok,err=uiman.preview(2,changed)
+  note("stale evidence|"..tostring(ok).."|"..tostring(err))
+  ok,err=uiman.preview(1,proof_location)
+  note("wrong book evidence|"..tostring(ok).."|"..tostring(err))
+end)
+keymap.set("n","g~",function(o) note("view callback|"..tostring(o.book)) end)
+cmdman.create("viewcommand",function(o) note("view command|"..tostring(o.book)) end)
+keymap.set("n","g!","viewcommand")
 -- a dialog: a box ticked, a choice stepped through, a value typed, an action
 cmdman.create("demodialog", function()
   local did, v = uiman.form {
@@ -292,7 +331,26 @@ keys("ux", 0.3)      # a newly bound screen action owns the prefix
 keys(":lua keymap.set('keyproof', '`', 'own')\r", 0.4)
 keys("`", 0.3)       # screen actions also take precedence over utilities
 keys("q", 0.4)
+
+# Default global bindings and owning review actions work across the whole view.
+keys(":evidencereview\r", 1)
+keys("g~g!", 0.5)        # title; shared g prefix; callback and command use book 2
+keys("i", 0.5)
+keys(":previewproof jump\r", 0.3)
+keys("[", 0.3)
+keys(":previewproof back\r", 0.3)
+keys("]", 0.3)
+keys(":previewproof forward\r", 0.3)
+keys(":staleevidence\r", 0.3)
+keys(":focus k\r", 0.3)  # information pane above the review
+keys("g~g!", 0.3)
+keys(":focus l\r", 0.3)  # the single preview
+keys("g~g!", 0.3)
+keys("[i", 0.4)           # review evidence action inherited by the preview
+keys(":previewproof inherited\r", 0.3)
+keys("q", 0.5)            # close the compound review from its preview
 keys(":demoform\r", 1)
+
 keys("e", 0.6)       # pages, its value 6 to edit
 keys("\x7f9\r", 0.6)
 keys("q", 0.6)
@@ -439,7 +497,7 @@ keys("v", 0.3)
 keys("\x1bX", 0.4)        # collapse every loaded book
 keys("v", 0.3)
 keys("\x1bX", 0.4)
-keys("]", 0.5)             # load the third saved result on request
+keys("\x1bn", 0.5)          # load the third saved result on request
 keys(":reviewfixturestate\r", 0.4)
 keys("d", 0.4)
 keys("y\r", 0.4)
@@ -489,6 +547,14 @@ check("and the items are read again after it; keymap.set rebinds a screen's acti
 check("an action's refusal is shown as an error", "not this one" in text)
 check("an event in refresh runs its function, and the list reads its items again", "refreshed" in got)
 check("the list returns when it closes", "list closed|a" in got)
+check("review globals share local prefixes and receive the owning book in every pane", got.count("view callback|2") == 3
+      and got.count("view command|2") == 3)
+check("evidence jumps to its page and bracket keys page from review", "preview|jump|2|3" in got
+      and "preview|back|2|2" in got and "preview|forward|2|3" in got)
+check("preview inherits review actions and closes the compound view", "preview|inherited|2|3" in got
+      and "evidence review closed" in got)
+check("evidence navigation rejects a stale index and a changed book", "stale evidence|nil|The indexed file changed" in got
+      and "wrong book evidence|nil|The selected book changed" in got)
 check("e edits a form's field, through edit", "edit|pages|9" in got)
 check("and the form returns when it closes", "form closed|9|never" in got)
 check("review, a list: space shows the next alternative, a marks it, w writes it", "stored|1|Second Title" in got)

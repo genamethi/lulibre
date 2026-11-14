@@ -249,6 +249,7 @@ void tui_prompt(struct tui *t, enum prompt_kind kind, const char *initial) {
    * or whoever asked it would wait for ever */
   if (t->prompt == PROMPT_INPUT && kind != PROMPT_INPUT) tui_input_cancel(t);
   t->prompt = kind;
+  t->km->npending = 0;
   t->mode = MODE_PROMPT;
   le_set(&t->line, initial ? initial : "");
   free(t->prompt_saved);
