@@ -15,6 +15,23 @@ M.list = {
     size = "1.7 GB to fetch, 5.6 GB on disk",
     from = "Kaggle (Cornell-University/arxiv), through pixi; needs a Kaggle account",
     renewed = 7,
+    -- This is wrong. If you're using pixi, may as well just do pixi exec kaggle datasets --with six download Cornell-University/arxiv
+    -- Pretty sure much of how all of this is set up is a hallucination based bullshittery.
+    -- So fix it. It's much too complicated. And I wouldn't be surprised that this script is over complciated. I added --with six because
+    -- it's required by kaggle.
+    --
+    -- Here's the direct pastes from Kaggle for three approaches.
+    --[[#!/bin/bash
+      kaggle datasets download Cornell-University/arxiv]]
+    --[[import kagglehub
+        
+        # Download latest version
+        path = kagglehub.dataset_download("Cornell-University/arxiv")
+        
+        print("Path to dataset files:", path)]]
+    --[[#!/bin/bash
+        curl -L -o ~/Downloads/arxiv.zip\ 
+        https://www.kaggle.com/api/v1/datasets/download/Cornell-University/arxiv]]
     files = { { name = "arxiv-metadata-oai-snapshot.json", kaggle = "Cornell-University/arxiv", known = { "^arxiv%-metadata.*%.json$" } },
               { name = "arxiv.json", optional = true, known = { "^arxiv%.json$" } },
               { name = "arxiv.zip", optional = true, known = { "^arxiv%.zip$" } } },
@@ -156,7 +173,7 @@ local function fetch_kaggle(f, o)
   if o.with then
     cmd = { o.with }
   elseif on_path("pixi") then
-    cmd = { "pixi", "exec", "kaggle" } -- nothing is installed: pixi keeps the program in its cache
+    cmd = { "pixi", "exec", "--with", "six", "kaggle" } -- nothing is installed: pixi keeps the program in its cache
   elseif on_path("kaggle") then
     cmd = { "kaggle" }
   else
