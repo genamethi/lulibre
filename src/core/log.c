@@ -12,7 +12,7 @@
 static struct {
   pthread_mutex_t mu;
   struct log_entry ring[RING];
-  uint64_t seq, errors;
+  uint64_t seq, errors, warnings;
   void (*notify)(void *);
   void *notify_ud;
   FILE *file;
@@ -40,6 +40,8 @@ void log_text(int level, const char *text) {
   e->level = level;
   e->text = copy;
   if (level == LOG_ERROR) G.errors++;
+  if (level == LOG_WARN)
+    G.warnings++;
   if (G.file) {
     struct tm tm;
     char stamp[32];
@@ -76,6 +78,13 @@ uint64_t log_seq(void) {
 uint64_t log_errors(void) {
   pthread_mutex_lock(&G.mu);
   uint64_t n = G.errors;
+  pthread_mutex_unlock(&G.mu);
+  return n;
+}
+
+uint64_t log_warnings(void) {
+  pthread_mutex_lock(&G.mu);
+  uint64_t n = G.warnings;
   pthread_mutex_unlock(&G.mu);
   return n;
 }

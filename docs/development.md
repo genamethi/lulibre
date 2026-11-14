@@ -147,7 +147,7 @@ settle on completion or cancellation, including cancellation before a first slic
 `test/screens.py` drives the real proposal command and Alt expansion bindings:
 review opens before blocked work, headers expose late hidden-field arrivals,
 Space reaches appended alternatives, and expansion restores the live-field
-cursor while the next saved group is loaded on request. All state is temporary.
+cursor while subsequent groups load automatically near the viewport end. All state is temporary.
 
 `test/providers.py` replays cut-down public Crossref, zbMATH, OpenAlex and
 Open Library responses from `test/fixtures/providers/`. It checks malformed
@@ -320,6 +320,29 @@ Where systemd keeps cores, `coredumpctl info lulibre` has the same stack.
     lua/lulib/      lulibre's internal modules (lulib._name): propose, ranking, sources, review, :lua, the prelude
     vendor/         libraries carried as their authors wrote them, built in (lsqlite3)
     test/  tools/
+
+Workspaces park their complete window trees and preview state on the UI thread.
+Only the active workspace is drawn. Background panel updates are allowed, but
+following the cursor is confined to the active workspace. Closing an offscreen
+panel temporarily accesses its owned tree without changing the input mode.
+Shutdown releases every parked tree. Workspace switching does not repurpose the
+Library list or its marks as Review selection.
+
+Review membership and immutable first-visible-proposal positions are separate.
+Migration derives missing positions from earliest retained candidate ids; later
+reranking never overwrites positions. Submitted scopes are registered in bulk.
+Tests check automatic loading, actions over unloaded books, arrival order across
+reopening/migration, Sync membership and per-workspace cursor/choice retention.
+Private tmux assertions check contextual status and fixed core tab numbers.
+They also hold twelve tasks open and compare counter icon columns before and
+during the run. PTY checks cover Enter editing, intentional blank values,
+Library command rejection from Review, source-picker cancellation, book-header
+acceptance and advancement, rejection removal, and removal after writing.
+Headless checks cover bulk acceptance beyond loaded rows, display-only source
+selection, cached-source exclusion, accepted-value preservation when retiring
+a source, and offline services without a network counterpart.
+Dialogs retain their opening pane's state and class, then resolve that pane
+again after closing; they never retain a window node across tree removal.
 
 ## Threads
 

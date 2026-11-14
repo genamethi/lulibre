@@ -227,6 +227,11 @@ static void c_quit(struct tui *t, const char *args) {
 }
 
 static void c_move(struct tui *t, const char *args) {
+  if (t->focus->cls == &view_panel) {
+    panel_move_command(t->focus->state, args);
+    return;
+  }
+  if (t->focus->cls != &view_preview && !tui_library_context(t, "move")) return;
   int page = list_page_rows(t), on_preview = t->focus->cls == &view_preview;
   struct rows *r = &t->rows;
   int delta = 0, to = -1;
@@ -245,7 +250,24 @@ static void c_move(struct tui *t, const char *args) {
   rows_move(t, to >= 0 ? to : r->cur + delta);
 }
 
+/* Library operations may be invoked by keys, commands, or scripts. Check the
+ * owner at execution time so none can mutate the list behind another view. */
+int tui_library_context(struct tui *t, const char *command) {
+  struct node *focus = t->focus;
+  /* A replacement picker inherits its opening view's command ownership. */
+  for (int depth = 0; focus && focus->cls == &view_picker && depth < 8; depth++) {
+    struct node *back = wm_leaf_of(t, focus->back);
+    if (!back || back == focus || back->cls != focus->back_class) break;
+    focus = back;
+  }
+  if (t->workspace == 0 && focus &&
+      (focus->cls == &view_list || focus->cls == &view_preview) && !panel_owner_at(t, focus)) return 1;
+  tui_msg(t, 1, "%s belongs to Library; switch to the Library workspace first", command);
+  return 0;
+}
+
 static void c_filter(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "filter")) return;
   rows_set_filter(t, args);
 }
 
@@ -256,6 +278,7 @@ static void c_prompt(struct tui *t, const char *args) {
 }
 
 static void c_search(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "search")) return;
   if (arg_is(args, "next")) rows_search_next(t, 1);
   else if (arg_is(args, "prev")) rows_search_next(t, -1);
   else if (arg_is(args, "clear") || !*args) rows_search(t, NULL);
@@ -266,6 +289,7 @@ static void c_search(struct tui *t, const char *args) {
 }
 
 static void c_sort(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "sort")) return;
   /* replace any sort: term in the current filter */
   sbuf f = SBUF_INIT;
   const char *p = t->rows.filter ? t->rows.filter : "";
@@ -285,6 +309,7 @@ static void c_sort(struct tui *t, const char *args) {
 }
 
 static void c_visual(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "visual")) return;
   if (t->mode == MODE_VISUAL) {
     t->mode = MODE_NORMAL;
     t->rows.anchor = -1;
@@ -308,6 +333,7 @@ static void mark_said(struct tui *t, int marked, int unmarked) {
 }
 
 static void c_mark(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "mark")) return;
   struct rows *r = &t->rows;
   int before = r->nmarks, marked = 0, unmarked = 0;
   if (arg_is(args, "all")) {
@@ -487,28 +513,48 @@ static void c_source(struct tui *t, const char *args) {
     else c_source(t, cmd + strlen("source "));
     return;
   }
-  int screen = *args && !arg_is(args, "sync") && !arg_is(args, "library") ? ctx_named(args) : -1;
+  const char *name = *args ? args : t->workspace == 0 ? "sync" : "library";
+  int workspace = wm_workspace_id(name);
+  if (workspace == 0) {
+    wm_workspace(t, 0);
+    rows_set_source(t, 0);
+    preview_book_changed(t);
+    return;
+  }
+  if (workspace == 1 || workspace == 2) {
+    wm_workspace(t, workspace);
+    struct node *all[32];
+    int n = wm_leaves(t, all, 32), open = 0;
+    for (int i = 0; i < n; i++)
+      if (all[i]->cls == &view_panel && panel_place(all[i]->state) == ctx_named("review"))
+        open = 1;
+    if (!open)
+      tui_exec(t, workspace == 1 ? "review" : "sync review");
+    if (workspace == 2)
+      tui_mirror(t, 0, 0);
+    return;
+  }
+  int screen = ctx_named(name);
   if (screen >= 0 && ctx_is_tab(screen)) {
-    /* a tab screen: shown again if it is open, else its command opens it.
-     * Whether it is open is decided now, as the key is read: the script's
-     * own look comes later, after any key typed since */
+    if (workspace < 0) {
+      workspace = 4;
+      const char *next, *title;
+      for (int i = 0, c; (c = ctx_tab(i, &next, &title)) >= 0; i++) {
+        if (!strcmp(next, "config"))
+          continue;
+        if (c == screen)
+          break;
+        workspace++;
+      }
+    }
+    wm_workspace(t, workspace);
     if (t->screen_tab && panel_is_open(t->screen_tab) && panel_place(t->screen_tab) == screen)
       panel_focus(t->screen_tab);
-    else tui_exec(t, args);
+    else
+      tui_exec(t, name);
     return;
   }
-  if (*args && !arg_is(args, "sync") && !arg_is(args, "library")) {
-    tui_msg(t, 1, "the bar has no tab %s: library, sync, or a screen made with tab = true", args);
-    return;
-  }
-  int to = arg_is(args, "sync") ? 1 : arg_is(args, "library") ? 0 : !t->rows.source;
-  if (to && !app_str(t->app, S_SYNC_DIR)[0]) {
-    tui_msg(t, 1, "no sync folder is set: :sync DIR, or :config sets path.sync and w keeps it in options.lua");
-    return;
-  }
-  rows_set_source(t, to);
-  preview_book_changed(t);
-  if (to) tui_mirror(t, 0, 0); /* the folder read again: the list follows */
+  tui_msg(t, 1, "Unknown workspace: %s", name);
 }
 
 /* ---- pickers ---- */
@@ -530,6 +576,7 @@ static void group_save(struct tui *t) {
 static void c_pick(struct tui *t, const char *args);
 
 static void c_group(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "group")) return;
   struct rows *r = &t->rows;
   if (!*args) {
     c_pick(t, "group");
@@ -557,6 +604,7 @@ static void c_group(struct tui *t, const char *args) {
 }
 
 static void c_fold(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "fold")) return;
   if (!t->rows.head_of) {
     if (!t->rows.group) tui_msg(t, 0, "the list is not grouped: %s groups it", key_hint("pick group"));
     return;
@@ -566,6 +614,7 @@ static void c_fold(struct tui *t, const char *args) {
 
 /* Enter: a heading opens or closes; a book goes to the edit form. */
 static void c_enter(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "enter")) return;
   if (rows_head(t, t->rows.cur)) rows_fold(t, 't');
   else if (rows_current(t)) tui_exec(t, "edit");
 }
@@ -608,6 +657,7 @@ static void accept_filter(struct tui *t, sqlite3_int64 id, const char *text, voi
 }
 
 static void c_pick(struct tui *t, const char *args) {
+  if (!tui_library_context(t, "pick")) return;
   sqlite3 *h = t->app->db.h;
   sqlite3_stmt *st;
   struct picker *p;

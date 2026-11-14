@@ -12,7 +12,7 @@ local wit = require "wit"
 setman.create("review_changed", { default = "keep", choices = { "keep", "drop", "rerun" },
   help = "when opening a review whose field values changed: keep and flag, drop stale contributions, or rerun changed fields" })
 setman.create("review_batch", { default = 25,
-  help = "books loaded into review initially and by each next-group request; positive integer" })
+  help = "books loaded per automatic review fetch; positive integer" })
 setman.create("review_expand", { default = "proposals", choices = { "never", "all", "proposals", "arrival" },
   help = "automatic expansion: never, all fields on load, proposed fields on load, or proposed fields on each arrival" })
 local M = {}
@@ -64,16 +64,18 @@ function M.write(view, own_values)
 end
 own.screen = {
   actions = {
-    { "accept", "a", "mark the alternative in view accepted" },
-    { "edit", "e", "edit the alternative in view, and mark that accepted" },
-    { "reject", "r", "mark the row rejected" },
+    { "accept", "a", "accept the displayed value (book header: displayed book proposals), then advance" },
+    { "accept_all", "A", "accept displayed/default proposals for all unresolved fields" },
+    { "edit", "<CR> e", "edit the alternative in view, and mark that accepted" },
+    { "reject", "r", "reject the displayed proposal" },
+    { "clear", "c", "accept a blank value for this field" },
     { "unmark", "u", "take the mark off the row" },
     { "next", "<Space>", "show the row's next alternative" },
     { "write", "w", "write accepted values after confirmation" },
     { "write_own", "W", "write this review's suggestions after confirmation" },
     { "from_review", "f", "select this review's suggestion for the field" },
     { "from_review_all", "F", "select this review's suggestions for all fields" },
-    { "drop_changed", "c", "drop contributions whose current value changed" },
+    { "drop_changed", "<M-c>", "drop contributions whose current value changed" },
     { "rerun_changed", "C", "rerun changed fields with the original generation choices" },
     { "sync", "y", "write what is marked, and add the review's sync folder files to the library" },
     { "deep", "z", "show or hide what the review otherwise doesn't show" },
@@ -81,25 +83,24 @@ own.screen = {
     { "recall", "o", "open another review" },
     { "fresh", "n", "start a new review" },
     { "discard", "d", "discard the review" },
-    { "add", "A", "add books to the review, by a filter" },
+    { "add", "<M-a>", "add books to the review, by a filter" },
     { "sources", "E", "ask the online services about the review's books" },
     { "prune", "p", "drop what the record now holds" },
     { "expand", "x", "expand or collapse this book's fields" },
     { "expand_all", "X", "expand or collapse all visible books" },
     { "expand_proposals", "<M-x>", "expand or collapse this book's proposed fields" },
     { "expand_proposals_all", "<M-X>", "expand or collapse proposed fields for all loaded books" },
-    { "more", "<M-n>", "load the next group of books" },
     { "evidence", "i", "show the selected value's evidence on its page" },
     { "stop", "S", "stop proposal generation for this review" },
   },
-  hint = { "accept", "edit", "next", "write", "expand", "evidence", "more", "recall" },
+  hint = { "accept", "accept_all", "edit", "clear", "reject", "next", "write", "expand" },
   place = { kind = "band", size = 0.3 },
   views = { about = { kind = "over" } }, -- information and evidence beside the preview
 }
 -- those that are about the review and not a row
-own.whole = { write = true, sync = true, deep = true, name = true, recall = true, fresh = true, discard = true, add = true,
+own.whole = { accept = true, accept_all = true, reject = true, edit = true, write = true, sync = true, deep = true, name = true, recall = true, fresh = true, discard = true, add = true,
               sources = true, prune = true, expand = true, expand_all = true, expand_proposals = true,
-              expand_proposals_all = true, more = true, stop = true, write_own = true, from_review_all = true, drop_changed = true, rerun_changed = true }
+              expand_proposals_all = true, stop = true, write_own = true, from_review_all = true, drop_changed = true, rerun_changed = true }
 local function expand(e, view, mode, all)
   local target = view.expanded[e.book] == mode and "closed" or mode
   for _, book in ipairs(all and view.order or {e.book}) do view.expanded[book] = target end
@@ -132,34 +133,47 @@ own.actions = {
   expand_proposals_all = function(e, _, view)
     return expand(e.book and e or {book=view.order[1],key=e.key}, view, "proposals", true)
   end,
-  more = function(_, _, view)
-    local n = view.more()
-    if n == 0 then uiman.notify("No further books to add.") end
+  stop = function(_, _, view) require("lulib._generation").cancel(view.review); return true end,
+  accept = function(e, alt, view)
+    local candidates=e.head and view.candidates(e.book) or not alt.live and {alt} or {}
+    wit.accept_many(candidates,view.review)
+    view.advance(e,e.head~=nil)
     return true
   end,
-  stop = function(_, _, view) require("lulib._generation").cancel(view.review); return true end,
-  accept = function(_, alt, view) if alt.live then return true end return wit.accept(alt.id, alt.edited, view.review) end,
+  accept_all = function(_,_,view)
+    wit.accept_many(view.candidates(nil,true),view.review)
+    return true
+  end,
+  clear = function(e, _, view)
+    return wit.manual(view.review, e.book, e.field, "")
+  end,
   edit = function(e, alt, view)
+    if not e.field then return expand(e, view, "all") end
     local value = uiman.input { prompt = e.field .. ": ", default = e.accepted and (e.accepted.edited or e.accepted.value) or wit.now(e.book, e.field) or "" }
     if value then return wit.manual(view.review, e.book, e.field, value) end
     return true
   end,
-  reject = function(_, alt, view) return alt.id and wit.reject(alt.id, view.review) or true end,
+  reject = function(e,alt,view)
+    local candidates=view.rejectable(e.book,e.field,alt and alt.id)
+    wit.reject_many(candidates,view.review)
+    view.advance(e,true)
+    return true
+  end,
   unmark = function(e, alt, view) return alt.id and wit.unmark(alt.id, view.review) or true end,
   next = function(e, _, view)
     view.which[e.key] = alternative(e.alts[e.i % #e.alts + 1])
     return true
   end,
-  from_review = function(e, _, view) wit.select_review(view.review, e.book, e.field, nil, view.deep); view.which[e.key] = nil; return true end,
-  from_review_all = function(_, _, view) wit.select_review(view.review, nil, nil, view.filter, view.deep); view.which = {}; return true end,
+  from_review = function(e,_,view) view.select_origin(e.book,e.field);return true end,
+  from_review_all = function(_,_,view) view.select_origin();return true end,
   drop_changed = function(_, _, view) uiman.notify(("Dropped %d changed fields from this review."):format(wit.drop_changed(view.review))); return true end,
   rerun_changed = function(_, _, view)
     local n, err = propose.changed(view.review)
     if not n then return nil, err end
     uiman.notify(("Regenerated %d changed fields."):format(n)); return true
   end,
-  write = function(_, _, view) return M.write(view, false) end,
-  write_own = function(_, _, view) return M.write(view, true) end,
+  write = function(e, _, view) view.advance(e,true);return M.write(view, false) end,
+  write_own = function(e, _, view) view.advance(e,true);return M.write(view, true) end,
   sync = function(_, _, view)
     local ok, err, proceed = M.write(view, false)
     if not ok then return nil, err end
@@ -194,6 +208,7 @@ own.actions = {
     return true
   end,
   recall = function(_, _, view)
+    if view.workspace=="sync" then return nil,"Open saved reviews in the Review workspace." end
     local list, labels = wit.reviews(), {}
     for i, r in ipairs(list) do labels[i] = get("label")(r) end
     local _, i = uiman.pick(labels, { title = "reviews" })
@@ -211,7 +226,8 @@ own.actions = {
     return true
   end,
   fresh = function(_, _, view)
-    view.review = wit.new()
+    if view.workspace=="sync" then wit.discard(view.review);view.review=wit.sync()
+    else view.review=wit.new() end
     view.explicit, view.filter = nil, {}
     return true
   end,
@@ -220,12 +236,13 @@ own.actions = {
     if answer and answer:lower():sub(1, 1) == "y" then
       require("lulib._generation").cancel(view.review)
       wit.discard(view.review)
-      view.review = wit.current()
+      view.review = view.workspace=="sync" and wit.sync() or wit.current()
       view.explicit, view.filter = nil, {}
     end
     return true
   end,
   add = function(_, _, view)
+    if view.workspace=="sync" then return nil,"Sync membership follows the sync folder." end
     local filter = uiman.input { prompt = "add books by filter: " }
     if not filter or filter == "" then return true end
     local w <const> = wit.context(view.review) or propose.settings()
@@ -237,7 +254,9 @@ own.actions = {
   end,
   sources = function(_, _, view)
     local books = view.filter or wit.books { review = view.review, deep = true }
-    if require("lulib._generation").enrich(view.review, books) then
+    local options=require("lulib._dialogs").review_sources(view.review)
+    if not options then return true end
+    if require("lulib._generation").enrich(view.review, books, options) then
       uiman.notify(("Retrieving additional sources for %d book%s."):format(#books, #books == 1 and "" or "s"))
     else uiman.notify("Additional review sources are already being retrieved.") end
     return true
@@ -271,7 +290,7 @@ function M.about(e)
     for kind, value in pairs(book and book.idents or {}) do ids[#ids + 1] = kind .. ":" .. value end
     table.sort(ids)
     return { { "", e.head or e.note or "" },
-    { "authors", book and book.authors or "" },
+    { "authors", book and (type(book.authors)=="table" and table.concat(book.authors," & ") or book.authors) or "" },
     { "identifiers", table.concat(ids, "; ") },
     { "background", "⟳ preparing or retrieving proposals; ✦ unvisited arrivals; ! failure" },
     { "badges", "✓ accepted; ● all words found; ◐ some words; ○ no words; = both values; ✗ current only; · unchecked; ! changed" } } end
@@ -324,6 +343,8 @@ end
 -- optional local-first operation and callback after creating the panel.
 function M.open(books, o)
   local generation = require "lulib._generation"
+  local workspace = o and o.workspace or "review"
+  if not lulib.headless then uiman.workspace(workspace) end
   local which = {} -- per book and field, the alternative in view
   local review = o and o.review or wit.current()
   local operation = o and o.operation or generation.get(review)
@@ -331,19 +352,77 @@ function M.open(books, o)
   assert(math.tointeger(batch) and batch > 0, "review_batch must be a positive integer")
   local view = { which = which, explicit = books, filter = {}, deep = o and o.deep, review = review,
     expanded = {}, last_field = {}, order = {}, field_order = {}, alternatives = {}, operation = operation,
-    known = {}, unseen = {}, evidence = {}, limit = batch, scope = {} }
+    known = {}, unseen = {}, evidence = {}, limit = batch, scope = {}, loaded = {}, available = {}, workspace = workspace }
   local function load()
-    local before = #view.filter
-    for i = before + 1, math.min(#view.scope, view.limit) do view.filter[i] = view.scope[i] end
-    view.order = view.filter
-    return #view.filter - before
+    local before = #view.loaded
+    for i=before+1,math.min(#view.available,view.limit) do view.loaded[i]=view.available[i] end
+    view.order=view.loaded
+    return #view.loaded-before
   end
-  view.more = function() view.limit = view.limit + batch; return load() end
   view.add = function(book)
-    for _, existing in ipairs(view.scope) do if existing == book then return end end
-    view.scope[#view.scope + 1] = book
-    -- Explicitly adding a book makes that book visible in the current view.
-    view.limit = #view.scope; load()
+    for _, existing in ipairs(view.scope) do if existing==book then return end end
+    view.scope[#view.scope+1]=book
+  end
+  local function selected(field,book)
+    local key=view.review..":"..book..":"..field.field
+    for _,alt in ipairs(field.alts) do if alternative(alt)==view.which[key] then return alt end end
+    return field.accepted or field.proposed or field.alts[1]
+  end
+  view.candidates=function(only_book,unresolved)
+    local out={}
+    local all,order=wit.all{review=view.review,books=view.filter,deep=view.deep}
+    for _,book in ipairs(order) do if not only_book or book==only_book then
+      for _,field in ipairs(all[book]) do
+        local alt=selected(field,book)
+        if alt and alt.id and (not unresolved or not field.accepted) then out[#out+1]=alt end
+      end
+    end end
+    return out
+  end
+  view.rejectable=function(book,field,displayed)
+    local out={}
+    for _,f in ipairs(wit.get(book,{review=view.review,deep=view.deep})) do
+      if not field or f.field==field then for _,alt in ipairs(f.alts) do
+        if alt.id and (not f.accepted or alt.id~=f.accepted.id or alt.id==displayed) then out[#out+1]=alt end
+      end end
+    end
+    return out
+  end
+  view.select_origin=function(only_book,only_field)
+    local all,order=wit.all{review=view.review,books=view.filter,deep=view.deep}
+    for _,book in ipairs(order) do if not only_book or book==only_book then
+      for _,f in ipairs(all[book]) do if not only_field or f.field==only_field then
+        for _,alt in ipairs(f.alts) do if alt.review==view.review and alt.active==1 then
+          view.which[view.review..":"..book..":"..f.field]=alternative(alt);break
+        end end
+      end end
+    end end
+  end
+  view.advance=function(e,bookwise)
+    if bookwise then
+      local later,earlier={},{}
+      local seen=false
+      for _,book in ipairs(view.available) do
+        if book==e.book then seen=true elseif seen then later[#later+1]=book else table.insert(earlier,1,book) end
+      end
+      for _,book in ipairs(earlier) do later[#later+1]=book end
+      view.next_books=later
+    end
+    for i,row in ipairs(view.rows or {}) do if row.key==e.key then
+      for j=i+1,#view.rows do
+        local nextrow=view.rows[j]
+        if not bookwise or nextrow.book~=e.book then
+          view.restore=nextrow.book~=e.book and (view.review..":"..nextrow.book..":head") or nextrow.key
+          return
+        end
+      end
+      break
+    end end
+    for i,book in ipairs(view.available) do if book==e.book and view.available[i+1] then
+      view.limit=math.max(view.limit,i+1);load()
+      view.restore=view.review..":"..view.available[i+1]..":head";return
+    end end
+    view.restore=e.book and (view.review..":"..e.book..":head") or nil
   end
   local policy = o and o.changed or setman.get("review_changed")
   if policy == "drop" then wit.drop_changed(view.review)
@@ -370,16 +449,47 @@ function M.open(books, o)
   local function entries()
     local out, review = {}, view.review
     local run = generation.get(review)
-    if view.order_review ~= review or not view.explicit and view.operation ~= run then
+    if view.order_review ~= review then
       view.order_review, view.field_order, view.alternatives = review, {}, {}
       view.expanded, view.last_field, view.known, view.unseen = {}, {}, {}, {}
       view.evidence, view.scope, view.filter, view.limit = {}, {}, {}, batch
+      view.loaded, view.available = {}, {}
       view.operation, view.initial = run, nil
     end
-    local scope = view.explicit or run and run.ids or wit.books { review = review, deep = view.deep }
+    local scope = workspace=="sync" and bookman.ids("in:sync") or view.explicit or wit.scope(review)
+    if workspace=="sync" then
+      table.sort(scope,function(a,b) return a>b end)
+      local stamp=table.concat(scope,",")
+      if stamp~=view.sync_stamp then wit.sync_scope(scope);view.sync_stamp=stamp end
+    end
     local known_scope = {}; for _, book in ipairs(view.scope) do known_scope[book] = true end
     for _, book in ipairs(scope) do
       if not known_scope[book] then view.scope[#view.scope + 1] = book; known_scope[book] = true end
+    end
+    if workspace=="sync" then
+      local present={};for _,book in ipairs(scope) do present[book]=true end
+      local function retain(list) local out={};for _,book in ipairs(list) do if present[book] then out[#out+1]=book end end;return out end
+      view.scope=retain(view.scope); view.loaded=retain(view.loaded);view.available=retain(view.available)
+    end
+    view.filter=view.scope
+    local pending=wit.books {review=review,deep=view.deep}
+    if workspace~="sync" then
+      local eligible={};for _,book in ipairs(pending) do eligible[book]=true end
+      local function remaining(list) local out={};for _,book in ipairs(list) do if eligible[book] then out[#out+1]=book end end;return out end
+      view.loaded=remaining(view.loaded);view.available=remaining(view.available)
+    end
+    local known_available={}
+    for _,book in ipairs(view.available) do known_available[book]=true end
+    for _,book in ipairs(pending) do
+      if (known_scope[book] or not view.explicit and not run) and not known_available[book] then
+        view.available[#view.available+1]=book; known_available[book]=true
+      end
+    end
+    if workspace=="sync" then
+      table.sort(scope,function(a,b) return a>b end)
+      for _,book in ipairs(scope) do
+        if not known_available[book] then view.available[#view.available+1]=book;known_available[book]=true end
+      end
     end
     load()
     local live = {}
@@ -388,11 +498,7 @@ function M.open(books, o)
       if live[book][field] == nil then live[book][field] = wit.now(book, field) or "" end
       return live[book][field]
     end
-    local all = wit.all { review = review, deep = view.deep, books = view.filter, now = current }
-    local message = run and generation.summary(review) or "Review proposals and shared field decisions."
-    message = #view.scope == 0 and "No books in this review."
-      or message .. (" Loaded %d of %d books."):format(#view.filter, #view.scope)
-    out[1] = { key = review .. ":status", note = message }
+    local all = wit.all { review = review, deep = true, books = view.loaded, now = current }
     local auto = setman.get("review_expand")
     for _, book in ipairs(view.order) do
       local fields, byfield, present = all[book] or {}, {}, {}
@@ -401,6 +507,14 @@ function M.open(books, o)
       local known = view.known[book]
       local unseen = view.unseen[book] or {}; view.unseen[book] = unseen
       for _, f in ipairs(fields) do
+        local visible,rejected={},false
+        for _,alt in ipairs(f.alts) do
+          rejected=rejected or alt.decision=="reject"
+          if view.deep or (alt.hidden~=1 and alt.decision~="reject") or f.accepted and alt.id==f.accepted.id then visible[#visible+1]=alt end
+        end
+        f.rejected=rejected and #visible==0
+        f.alts=visible
+        if #visible==0 then f.alts={{field=f.field,value=current(book,f.field),source="live",live=true}};f.proposed=nil end
         byfield[f.field] = f
         local count = 0
         for _, alt in ipairs(f.alts) do
@@ -431,13 +545,11 @@ function M.open(books, o)
       local state = generation.book_status(review, book)
       local symbols = (state and state.pending and "⟳ " or "") .. (state and state.failed and "! " or "")
       local news = new > 0 and ("✦ %d new in %d field%s  "):format(new, new_fields, new_fields == 1 and "" or "s") or ""
-      local counts = nproposals == 0 and "No proposals" or
-        ("%d proposal%s over %d field%s"):format(nproposals, nproposals == 1 and "" or "s", nfields, nfields == 1 and "" or "s")
       out[#out + 1] = { key = review .. ":" .. book .. ":head", book = book, mode = mode,
         proposals = nproposals, fields = nfields, new_proposals = new, new_fields = new_fields,
         pending = state and state.pending or false,
-        head = (mode == "closed" and "▸ " or "▾ ") .. symbols .. news .. book .. "  " .. counts
-          .. " — " .. (metadata and metadata.title or "") .. (state and state.cancelled and " — stopped" or "") }
+        head = (mode == "closed" and "▸ " or "▾ ") .. symbols .. news
+          .. (metadata and (type(metadata.authors)=="table" and table.concat(metadata.authors," & ") or metadata.authors) or "Unknown") .. " - " .. (metadata and metadata.title or "") .. (state and state.cancelled and " — stopped" or "") }
       local order = view.field_order[book] or {}; view.field_order[book] = order
       local known_fields = {}; for _, field in ipairs(order) do known_fields[field] = true end
       local function add(field)
@@ -461,7 +573,7 @@ function M.open(books, o)
       for _, field in ipairs(order) do
         local f = byfield[field]
         local plain = not f or f.count == 0
-        if mode == "all" or mode == "proposals" and not plain then
+        if (mode == "all" or mode == "proposals" and not plain) and not (f and f.rejected and not view.deep) then
           local key = review .. ":" .. book .. ":" .. field
           if not f then
             local accepted, revision = wit.accepted(book, field)
@@ -492,9 +604,15 @@ function M.open(books, o)
     end
     if not view.initial then
       for _, entry in ipairs(out) do if entry.alts then view.restore = entry.key; break end end
-      view.restore = view.restore or out[2] and out[2].key
+      view.restore = view.restore or out[1] and out[1].key
       view.initial = true
     end
+    if view.next_books then
+      local heads={};for _,entry in ipairs(out) do if entry.head then heads[entry.book]=entry.key end end
+      for _,book in ipairs(view.next_books) do if heads[book] then view.restore=heads[book];break end end
+      view.next_books=nil
+    end
+    view.rows=out
     return out
   end
   -- an action as the module's actions say when it is taken: on a field's
@@ -515,15 +633,29 @@ function M.open(books, o)
     end
     return "review"
   end
-  uiman.list {
-    title = title, screen = "review", follow = true,
+  local function status()
+    local r=wit.info(view.review)
+    local counts=wit.summary(view.review)
+    local operation=generation.status(view.review)
+    if operation then counts.submitted=math.max(counts.submitted,operation.total) end
+    return {r and r.name and r.name~="" and r.name or ("Review "..view.review),
+      ("%d/%d books  %d accepted  %d unresolved   %d  ⫶☰ %d%s"):format(
+        counts.books,counts.submitted,counts.accepted,counts.unresolved,counts.proposals,counts.fields,
+        operation and not (operation.local_done and operation.sources_done) and "  ⟳" or "")}
+  end
+  local closed = uiman.list {
+    title = title, screen = "review", workspace = workspace, follow = true,
+    status = status,
     columns = { { "", 3 }, { "Field", 12 }, "Live", "Accepted", "Proposed", { "Choice", 6 }, { "Score", 5 }, { "From", 14 } },
     items = entries,
     on_open = o and o.on_open,
-    on_select = function(e)
-      if not e.field then return end
+    on_select = function(e,i,displayed)
+      local more=displayed and displayed.near_end and #view.loaded<#view.available
+      if more then view.limit=view.limit+batch; load() end
+      if not e.field then return more end
       local unseen = view.unseen[e.book]
       if unseen and unseen[e.field] then unseen[e.field] = nil; return true end
+      return more
     end,
     cursor = function() local key = view.restore; view.restore = nil; return key end,
     revision = function(e)
@@ -547,8 +679,8 @@ function M.open(books, o)
       proposed = function(ev)
         if ev.book then
           local loaded = false
-          for _, book in ipairs(view.filter) do if book == ev.book then loaded = true; break end end
-          if not loaded then return false end
+          for _, book in ipairs(view.loaded) do if book == ev.book then loaded = true; break end end
+          if not loaded and #view.loaded>=view.limit then return false end
           view.evidence[ev.book] = nil
         else view.evidence = {} end
       end,
@@ -558,6 +690,7 @@ function M.open(books, o)
       end,
     },
   }
+  if closed and not lulib.headless and uiman.workspace()==workspace then uiman.workspace("library") end
 end
 
 return M

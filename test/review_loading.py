@@ -121,8 +121,11 @@ spec.actions.expand_proposals(head(spec.items(),101))
 wit.extend(101,{{field="authors",value="New author",source="offline"}},c)
 rows=spec.items();eq(head(rows,101).mode,"closed");eq(head(rows,101).new_fields,1)
 assert(not field(rows,101,"authors"))
-spec.actions.more(rows[1]);rows=spec.items();assert(head(rows,103));assert(not head(rows,104))
-spec.actions.more(rows[1]);eq(#spec.items(),#rows)
+assert(spec.on_select(rows[#rows],#rows,{near_end=true}))
+rows=spec.items();assert(head(rows,103));assert(not head(rows,104))
+assert(not spec.actions.more)
+assert(not spec.on_select(rows[#rows],#rows,{near_end=true}))
+eq(#spec.items(),#rows)
 
 rows=open(c,"never");eq(head(rows,101).mode,"closed");assert(not field(rows,101,"title"))
 spec.actions.expand_proposals(head(rows,101));rows=spec.items()
@@ -146,8 +149,11 @@ eq(head(spec.items(),101).mode,"closed")
 
 local d=wit.new("background")
 local operation=generation.new({201},{online=false},d)
-rows=open(d,"never");assert(head(rows,201).pending)
-assert(head(rows,201).head:find("No proposals",1,true))
+rows=open(d,"never");eq(#rows,0)
+eq(spec.status()[1],"background")
+eq(wit.summary(d).submitted,1)
+wit.extend(201,{{field="title",value="Arrived",source="fixture"}},d)
+rows=spec.items();assert(head(rows,201).pending)
 generation.cancel(d);assert(not head(spec.items(),201).pending)
 eq(head(spec.items(),201).mode,"closed")
 -- File metadata stays fresh even when only the index timestamp changes.
@@ -169,6 +175,8 @@ propose.propose=function(book,settings,destination)
   assert(settings.append)
   wit.extend(book,{{field="publisher",value="Additional",source="extra"}},destination)
 end
+local review_sources=require("lulib._dialogs").review_sources
+require("lulib._dialogs").review_sources=function() return {online=true} end
 rows=open(e,"proposals")
 spec.actions.sources(rows[1]);assert(head(spec.items(),1).pending)
 assert(not generation.enrich(e,{1}),"duplicate additional lookup was admitted")
@@ -186,6 +194,7 @@ assert(generation.enrich(d,{201}))
 assert(not generation.source(d,201),"an explicitly requested lookup was blocked by a stopped operation")
 generation.cancel(d)
 net.enrich_many,propose.propose=enrich_many,proposing
+require("lulib._dialogs").review_sources=review_sources
 -- Expanded live identifiers and new identifier proposals share canonical rows.
 local identifiers=wit.new("identifiers")
 wit.set(2,{{field="identifier:isbn",value="9780000000002",source="fixture"}},identifiers)
@@ -196,6 +205,91 @@ eq(review.cells(doi,wit.now(2,doi.field))[2],"id:doi")
 eq(review.cells(isbn,wit.now(2,isbn.field))[2],"id:isbn")
 eq(wit.now(2,doi.field),"10.1000/xyz")
 assert(not field(rows,2,"identifiers"))
+-- Arrival positions survive reranking, later lower ids and controller reopening.
+local arrival=wit.new("Arrival order")
+wit.track(9,arrival);wit.track(2,arrival);wit.track(7,arrival)
+wit.set(7,{{field="title",value="First",source="fixture"}},arrival)
+wit.set(2,{{field="title",value="Second",source="fixture"}},arrival)
+rows=open(arrival,"proposals");eq(rows[1].book,7)
+wit.set(9,{{field="title",value="Third",source="fixture"}},arrival)
+wit.set(7,{{field="title",value="First replaced",source="fixture"}},arrival)
+local books=wit.books{review=arrival};eq(table.concat(books,","),"7,2,9")
+rows=open(arrival,"proposals");eq(rows[1].book,7)
+local summary=wit.summary(arrival);eq(summary.books,3);eq(summary.submitted,3);eq(summary.fields,3);eq(summary.unresolved,3)
+wit.accept(wit.get(7,{review=arrival})[1].proposed.id)
+summary=wit.summary(arrival);eq(summary.accepted,1);eq(summary.unresolved,2)
+spec.actions.from_review_all(rows[1]);eq(wit.summary(arrival).accepted,1)
+spec.actions.accept_all(rows[1]);eq(wit.summary(arrival).accepted,3)
+assert(spec.status()[2]:find("",1,true));assert(not rows[1].head:find("proposals over",1,true))
+assert(not rows[1].head:find("▾ 7",1,true))
+wit.name(arrival,"");eq(spec.status()[1],"Review "..arrival)
+local current=wit.current();local sync=wit.sync();eq(wit.current(),current);eq(wit.sync(),sync)
+wit.sync_scope({-91,-92});eq(#wit.scope(sync),2)
+wit.set(-91,{{field="title",value="Staged",source="fixture"}},sync)
+wit.sync_scope({-92});eq(#wit.scope(sync),1);eq(wit.summary(sync).books,0)
+-- Header acceptance, bulk acceptance and removal use the full scope.
+local flow=wit.new("Decision workflow")
+wit.set(1,{{field="title",value="Flow title",source="fixture"},{field="title",value="Other flow title",source="fixture"},
+  {field="authors",value="Flow author",source="fixture"}},flow)
+wit.set(2,{{field="title",value="Flow second",source="fixture"}},flow)
+wit.set(3,{{field="title",value="Flow third",source="fixture"}},flow)
+rows=open(flow,"proposals")
+spec.actions.accept(head(rows,1));eq(wit.accepted(1,"title").value,"Flow title")
+eq(wit.accepted(1,"authors").value,"Flow author")
+eq(spec.cursor(),flow..":2:head")
+rows=spec.items();spec.actions.accept_all(head(rows,1));eq(wit.summary(flow).accepted,4)
+wit.unmark(wit.accepted(3,"title").id)
+spec.on_select(rows[#rows],#rows,{near_end=true})
+rows=spec.items();spec.actions.reject(head(rows,3));rows=spec.items();assert(not head(rows,3))
+spec.actions.reject(field(rows,1,"title"));rows=spec.items()
+assert(not field(rows,1,"title"));eq(spec.cursor(),flow..":2:head")
+-- Book 3 is synthetic; perform Store writes only for the two real fixture books.
+review.open({1,2},{review=flow});rows=spec.items()
+local input,calibre=uiman.input,require("store").calibre
+uiman.input=function() return "y" end
+require("store").calibre=function() return true end
+assert(spec.actions.write(head(rows,1)))
+eq(#spec.items(),0)
+uiman.input=input;require("store").calibre=calibre
+-- Source selection also filters cached records, not only outgoing requests.
+local net,service=require "net",require "net.service"
+local keys,kept=net.keys,service.kept
+service.define("choice-a",{ident="test",request=function() error("network forbidden") end,
+  record=function() return {title="Allowed"} end})
+service.define("choice-b",{ident="test",request=function() error("network forbidden") end,
+  record=function() return {publisher="Unselected noise"} end})
+net.keys=function() return {{service="choice-a",key="one"},{service="choice-b",key="two"}} end
+service.kept=function() return "cached record" end
+local cached=net.records(1,nil,{services={["choice-a"]=true}})
+eq(#cached,1);eq(cached[1].service,"choice-a")
+local sources=require("lulib._sources").of(1,nil,nil,{["choice-a"]=true})
+for _,source in ipairs(sources) do assert(source.name~="choice-b") end
+setman.set("proposal_sources","none");assert(next(propose.settings().services)==nil)
+setman.set("proposal_sources","choice-a");assert(propose.settings().services["choice-a"])
+setman.set("proposal_sources","all");eq(propose.settings().services,nil)
+local filtered=wit.new("Filtered sources")
+wit.set(1,{{field="title",value="Keep suggestion",source="choice-a"},
+  {field="publisher",value="Keep accepted",source="choice-b"},
+  {field="series",value="Remove suggestion",source="choice-b"}},filtered)
+local accepted=wit.get(1,{review=filtered})
+for _,f in ipairs(accepted) do if f.field=="publisher" then wit.accept(f.proposed.id) end end
+local unrelated=wit.new("Other sources")
+wit.set(2,{{field="series",value="Other review untouched",source="choice-b"}},unrelated)
+wit.filter_sources(filtered,{["choice-a"]=true})
+eq(wit.accepted(1,"publisher").value,"Keep accepted")
+local surviving=wit.get(1,{review=filtered});eq(#surviving,2)
+eq(wit.get(2,{review=unrelated})[1].proposed.value,"Other review untouched")
+net.keys,service.kept=keys,kept
+-- Offline services without a covering network counterpart must still run.
+local requested=0
+service.define("offline-alone",{ident="test",offline=true,pace=0,
+  request=function(keys) requested=requested+1;return {[keys[1]]="local result"} end,
+  record=function() return {title="Offline result"} end})
+local oldkeys=net.keys
+net.keys=function() return {{service="offline-alone",key="local-only"}} end
+net.enrich_many({1},{review=flow,offline=true,services={["offline-alone"]=true}})
+eq(requested,1)
+net.keys=oldkeys
 -- Page passages use indexed text, source spans and the indexing timestamp.
 local index=sql.open(setman.get("path.indexdb"),sqlite.OPEN_READWRITE)
 sql.run(index,"INSERT OR IGNORE INTO files(book,format,path,outcome,npages,indexed_at) VALUES(2,'TXT','fixture.txt',1,3,701)")
@@ -239,5 +333,21 @@ class ReviewLoading(unittest.TestCase):
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn('review loading passed',result.stdout)
 
+
+class ArrivalPersistence(unittest.TestCase):
+    def test_order_survives_reopen_and_legacy_backfill(self):
+        with tempfile.TemporaryDirectory(prefix='lulibre-arrivals-') as tmp:
+            root=Path(tmp)
+            subprocess.run(['sh',str(ROOT/'test/mklib.sh'),str(root/'library')],check=True,capture_output=True)
+            env=os.environ|{'XDG_CONFIG_HOME':str(root/'config'),'XDG_DATA_HOME':str(root/'data'),'XDG_STATE_HOME':str(root/'state')}
+            scripts=[
+                'local w=require "wit"; local r=w.new("persist"); w.track_many({1,2},r); w.set(2,{{field="title",value="first",source="fixture"}},r); w.set(1,{{field="title",value="second",source="fixture"}},r)',
+                'local w=require "wit"; assert(table.concat(w.books(),",")=="2,1"); local s=require "sql"; local d=s.open(setman.get("path.witdb"),require("lsqlite3").OPEN_READWRITE); s.run(d,"DROP TABLE review_arrivals")',
+                'local w=require "wit"; assert(table.concat(w.books(),",")=="2,1"); assert(w.summary(w.current()).submitted==2)'
+            ]
+            for i,body in enumerate(scripts):
+                script=root/('phase'+str(i)+'.lua');script.write_text(body)
+                result=subprocess.run([BIN,'--clean','-L',str(root/'library'),'run',str(script)],env=env,capture_output=True,text=True,timeout=15)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
 if __name__=='__main__': unittest.main()

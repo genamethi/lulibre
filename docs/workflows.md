@@ -124,14 +124,17 @@ another pane pastes the same way.
 
 `gp` (`:propose`) opens review immediately, then reads the selected files for
 local proposals. Review initially loads up to `review_batch` books (25 by
-default). Press `Alt+n` to load another group; earlier rows remain in place. This
+default). Scrolling toward the end loads the next group automatically. This
 also applies when reopening saved results with `gr` (`:review`). Saved reviews
 keep the existing filter to books with visible proposals; an active operation
-also keeps headings for books still being prepared. Proposal work
+counts submitted books while waiting for their first proposals. Proposal work
 continues independently of which groups are loaded, yielding between books.
 Closing review lets generation continue; press `S` in review to stop it.
-Actions over the review view, including selecting or writing its suggestions,
-apply to the loaded books. Further groups remain available through `Alt+n`.
+Actions over the review, including selecting or writing its suggestions, apply
+to its complete scope, independently of loaded groups. Books appear when their
+first visible proposals arrive and append at the end. Later witnesses, reranking
+and reopening keep that order. Older reviews recover order from their earliest
+retained visible candidates; erased history cannot be reconstructed.
 
 After the first local work group (`propose_batch`, also 25 by default), cached
 answers and datasets on this machine contribute more choices. Each dataset is
@@ -142,13 +145,13 @@ or accepted choice. Generation retains the original scope, review and settings
 when another review is opened. Operation progress lasts for the current script
 session; saved contributions and decisions persist.
 
-Each book heading shows **n proposals over m fields**, counting the candidate
-choices available in the current view. `⟳` means local preparation, source
+The status bar’s proposal and field totals count the candidate
+choices across the complete review. `⟳` means local preparation, source
 lookups or reranking are pending; `!` signals a failure. `✦ n new in m fields`
 identifies arrivals in fields not yet visited, including collapsed or offscreen
 fields. Visiting a field acknowledges its currently available arrivals. Initial
-saved suggestions are not marked new; markers belong to the open view. Counts
-and status appear before the book title so long titles cannot hide them.
+saved suggestions are not marked new; markers belong to the open view. Arrival and readiness indicators precede the author and title; aggregate counts
+remain in the status bar.
 The same readiness indicator covers `E` (additional sources), including after
 closing and reopening review. `S` stops that work as well as proposal generation.
 
@@ -195,6 +198,24 @@ scoring under `propose_min` or, where the field has a value, under
 records the pages did not bear out. Later sources may append further qualifying
 values without removing earlier alternatives to enforce that initial limit.
 
+The four workspaces are **1 Library**, **2 Review**, **3 Sync** and
+**4 Configuration**. Switching tabs retains their windows, cursor, viewport and
+preview. Library marks remain in Library; Review commands receive its selected
+book. Sync uses the same field-review controls and follows staged files from
+the configured sync folder, including later folder scans. Its contributions
+belong to a separate persistent review. Saved-review selection and manual book
+membership belong to Review; Sync membership follows the folder.
+
+The bottom bar names the active review (or `Review N`) on the left. Review
+counts cover the complete review: books with proposals versus submitted books,
+accepted fields, unresolved fields, `` proposals and `⫶☰` fields. An unresolved
+field has visible proposals without a shared accepted candidate. The counts
+include books beyond the currently loaded rows. Global `⏳︎` tasks, `` unseen
+errors and `` unseen warnings remain visible across tabs. Icons are monochrome. Global counter sections reserve at least five digits,
+keep zero counts visible and retain any larger width reached during the session
+so changing counts do not shift neighbouring icons. Book headings
+show author and title, without database ids or repeated proposal counts.
+
 Review puts information and page evidence in the upper left, with the preview
 in the upper right (60/40 by default), and the field list across the bottom
 (about 30% of the height). The information pane shows the selected value,
@@ -210,27 +231,28 @@ In review, one row per field:
 
 | Key | |
 |---|---|
-| `a` | mark the value shown accepted |
-| `e` | edit the shared accepted value (or live value), then accept the manual entry |
-| `r` | mark it rejected: the field keeps its value |
+| `a` | accept the displayed field and advance; on a book header, accept the book’s displayed proposals and advance to the next book header |
+| `A` | accept the displayed/default choices for all unresolved fields in the complete review |
+| `Enter` (`e` also works) | edit the shared accepted value (or live value), then accept the manual entry |
+| `c` | accept a manual blank for this field; write still requires confirmation |
+| `r` | reject the displayed proposal |
 | `u` | take the mark off |
 | `Space` | show the next alternative |
 | `w` | confirm and write shared field decisions for this review's fields |
 | `W` | confirm and write this review's own suggestions |
-| `f` / `F` | select this review's suggestion for the field / all fields in scope |
-| `c` | drop contributions flagged “Current value changed since review.” |
+| `f` / `F` | display this review’s suggestion for the field / all fields in scope, without accepting it |
+| `Alt+c` | drop contributions flagged “Current value changed since review.” |
 | `C` | regenerate changed fields using the original generation choices |
 | `z` | show or hide what the review otherwise doesn't |
 | `s` | name the review |
 | `o` | open another review |
 | `n` | start a new review |
 | `d` | discard the review |
-| `A` | add books to it, by a filter |
+| `Alt+a` | add books to it, by a filter |
 | `E` | ask the online services about its books |
 | `p` | drop the proposals whose value the record now holds (`review_prune` does so by itself) |
 | `x` / `X` | expand or collapse all fields for this book / all loaded books |
 | `Alt+x` / `Alt+X` | expand or collapse only proposed fields for this book / all loaded books |
-| `Alt+n` | load the next group of review books |
 | `i` | show the selected value’s matching passage in the preview |
 | `S` | stop this review's proposal generation |
 | `q` | close |
@@ -251,6 +273,14 @@ both proposed and live values, `✗` full coverage only for the live value, and 
 unchecked. Confidence remains a separate score; page coverage alone does not
 establish that a record identifies the book. `✓` marks acceptance and `!` flags
 a changed baseline.
+
+Rejecting a field rejects its currently offered alternatives; rejecting a book
+header rejects its pending proposals while preserving already accepted choices.
+Rejected fields and books leave the ordinary pending view. `z` can show rejected
+and hidden contributions for inspection. Completed written items leave Review;
+remaining books keep their arrival order, and removal selects the next book’s
+header. Sync continues to show files awaiting addition or removal from its folder.
+Bulk acceptance uses one database transaction and does not write library values.
 
 Writing asks `(y/N)`; only `y` submits the captured values. A newer choice made
 while a write waits remains pending. A manual edit outside review changes the
@@ -484,3 +514,17 @@ Configuration tab applies it at once.
 `` ` `` opens the log console. The status line counts errors until the
 console has shown them. If lulibre itself crashes,
 `~/.local/state/lulibre/crash.log` has the backtrace.
+
+The proposal dialog and Review’s `E` action offer individual source checkboxes.
+Local sources show readiness and their configured directory; “not linked” means
+the application has no configured file there, not that the file does not exist
+elsewhere on the machine. `proposal_sources` can be `all`, `none`, or a comma
+separated list of service names. This selection controls cached records as well
+as new requests. Applying a new source selection retires unselected suggestions
+from this review while retaining accepted references. Online requests still
+require explicit permission in the dialog; local dataset services run offline.
+
+Article, chapter and preprint venues are not imported as book publishers or
+series. Crossref supplies publisher/series for whole-book record types;
+OpenAlex contributes a recognized publisher only for a book hosted outside a
+repository. Source provenance remains attached to every contribution.

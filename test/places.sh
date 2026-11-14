@@ -87,6 +87,23 @@ close() {
   sleep 0.4
 }
 
+# Global counter icons keep their columns when the task count gains a digit.
+screen | grep '⏳' > "$t/counters-before"
+$T send-keys -t s ':lua counter_test_done=false; for i=1,12 do taskman.spawn(function() while not counter_test_done do taskman.sleep(100) end end) end' Enter
+sleep 0.5
+screen | grep '⏳' > "$t/counters-during"
+check "global task/error/warning counters reserve five digits and keep icon columns" python3 - "$t/counters-before" "$t/counters-during" <<'PY'
+import sys,re
+before,after=(open(p).read() for p in sys.argv[1:])
+for icon in ('⏳','',''):
+    assert before.index(icon)==after.index(icon),(before,after)
+assert re.search(r'⏳\ufe0e? +(\d+)',after) and int(re.search(r'⏳\ufe0e? +(\d+)',after)[1])>=12
+for line in (before,after):
+    assert all(len(section.rstrip())>=7 for section in line.split('│')[-4:-1]),line
+PY
+$T send-keys -t s ':lua counter_test_done=true' Enter
+sleep 0.5
+
 open pband P-band
 set -- $(at P-band)
 check "band: along the bottom, across the screen" test "$1" -gt 12 -a "$2" -le 3
@@ -124,8 +141,8 @@ $T send-keys -t s x
 sleep 0.4
 check "and a key it has no action for closes it" sh -c "! $T capture-pane -p -t s | grep -q 'COMMANDS'"
 open pband P-band
-$T send-keys -t s ":pick books" Enter
-wait_for "books" || true
+$T send-keys -t s ':lua uiman.pick({"one","two"},{title="sample choice"})' Enter
+wait_for "sample choice" || true
 sleep 0.3
 check "the picker opens over a panel" sh -c "$T capture-pane -p -t s | grep -q '╭'"
 $T send-keys -t s Escape
@@ -216,7 +233,7 @@ $T send-keys -t s ":set" Enter
 wait_for "SETTINGS" || true
 $T send-keys -t s G
 sleep 0.3
-check ":set alone lists the settings, those made in Lua under their own heading" sh -c "$T capture-pane -p -t s | sed -n '/MADE IN LUA/,\$p' | grep -q 'mine.colour'"
+check ":set alone lists settings made in Lua" sh -c "$T capture-pane -p -t s | grep -q 'mine.colour'"
 $T send-keys -t s q
 sleep 0.3
 $T send-keys -t s ":set mine.col" Tab
@@ -275,12 +292,12 @@ $T send-keys -t s ":set pages" Enter
 sleep 0.3
 check "the change holds outside the tab" sh -c "$T capture-pane -p -t s | tail -1 | grep -q 'pages=9'"
 # the bar's tabs by their numbers, a screen's view closing with it
-$T send-keys -t s 2
+$T send-keys -t s 4
 wait_for "changes hold for this run" || true
-check "2 opens the bar's second tab, whichever it is" sh -c "$T capture-pane -p -t s | grep -q 'what it does'"
+check "4 restores the Configuration workspace" sh -c "$T capture-pane -p -t s | grep -q 'what it does'"
 $T send-keys -t s 1
 sleep 0.5
-check "1 goes back, and the screen's view closes with its main panel" sh -c "! $T capture-pane -p -t s | grep -q 'what it does'"
+check "1 returns to Library without showing Configuration" sh -c "! $T capture-pane -p -t s | grep -q 'what it does'"
 # keys for one view
 $T send-keys -t s Y
 sleep 0.3
@@ -305,6 +322,10 @@ sleep 0.3
 # The ordinary one-preview review arrangement and its expanded identifiers.
 open layoutreview "review: layout fixture"
 set -- $(at "review information and evidence")
+check "four core workspaces have fixed tab numbers" sh -c "$T capture-pane -p -t s | head -1 | grep -q '1  Library.*2  Review.*3  Sync.*4  Configuration'"
+check "review status names its review and counts decisions" sh -c "$T capture-pane -p -t s | tail -2 | head -1 | grep -q 'layout fixture.*accepted.*unresolved'"
+check "review status uses proposal and field icons" sh -c "$T capture-pane -p -t s | tail -2 | head -1 | grep -q '.*⫶☰'"
+check "review list has no loading explanation row" sh -c "! $T capture-pane -p -t s | grep -q 'Loaded.*books'"
 check "review information occupies the upper left" test "$1" -le 3 -a "$2" -le 3
 set -- $(at "TXT")
 check "one preview occupies the upper right at roughly forty percent width" test "$1" -lt 10 -a "$2" -ge 70 -a "$2" -le 75

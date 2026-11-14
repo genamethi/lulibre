@@ -797,6 +797,23 @@ static int l_goto_ui(lua_State *L) {
 }
 ASK(l_goto, "jump")
 
+static int l_workspace_ui(lua_State *L) {
+  struct tui *t = lapi_app(L)->tui;
+  if (!t) {
+    lua_pushnil(L);
+    return 1;
+  }
+  if (!lua_isnoneornil(L, 1)) {
+    int id = wm_workspace_id(luaL_checkstring(L, 1));
+    if (id < 0)
+      return luaL_error(L, "workspace must be library, review, sync or config");
+    wm_workspace(t, id);
+  }
+  lua_pushstring(L, wm_workspace_name(t->workspace));
+  return 1;
+}
+ASK(l_workspace, "workspace")
+
 static int l_preview_ui(lua_State *L) {
   struct tui *t = lapi_app(L)->tui;
   if (!t) { lua_pushnil(L); lua_pushliteral(L, "The interface is not running."); return 2; }
@@ -894,8 +911,16 @@ void lapi_spawn_ref(struct app *app, int ref, const char *name, const char *arg)
   if (t) {
     struct panel *owner = panel_view_owner(t);
     sqlite3_int64 book = 0;
-    r->book = owner && panel_points_at(owner, &book) ? book : t->peek ? t->peek : rows_current(t);
-    sqlite3_int64 *ids = rows_selection(t, &r->nselection);
+    r->book = owner && panel_points_at(owner, &book) ? book
+              : t->peek                              ? t->peek
+              : t->workspace == 0                    ? rows_current(t)
+                                                     : 0;
+    sqlite3_int64 *ids = t->workspace == 0 ? rows_selection(t, &r->nselection) : NULL;
+    if (t->workspace != 0 && r->book) {
+      r->nselection = 1;
+      ids = xmalloc(sizeof *ids);
+      ids[0] = r->book;
+    }
     r->selection = xcalloc((size_t)r->nselection + 1, sizeof *r->selection);
     for (int i = 0; i < r->nselection; i++) r->selection[i] = ids[i];
     free(ids);
@@ -1304,14 +1329,25 @@ int luaopen_cmdman(lua_State *L) {
 
 void l_ui_open(lua_State *L) {
   static const luaL_Reg fns[] = {
-    {"notify", l_notify},
-    {"exec", l_exec},
-    {"mark", l_mark},     {"filter", l_filter},   {"pick", l_pick},
-    {"input", l_input},   {"progress", l_progress},
-    {"status", l_status}, {"edit_file", l_edit_file}, {"in_terminal", l_in_terminal},
-    {"jump", l_goto}, {"preview", l_preview},     {"clipboard", l_clipboard}, {"log", l_log},
-    {"key", l_key},       {"maps", l_maps},       {"pager", l_pager},
-    {NULL, NULL},
+      {"notify", l_notify},
+      {"exec", l_exec},
+      {"mark", l_mark},
+      {"filter", l_filter},
+      {"pick", l_pick},
+      {"input", l_input},
+      {"progress", l_progress},
+      {"status", l_status},
+      {"edit_file", l_edit_file},
+      {"in_terminal", l_in_terminal},
+      {"workspace", l_workspace},
+      {"jump", l_goto},
+      {"preview", l_preview},
+      {"clipboard", l_clipboard},
+      {"log", l_log},
+      {"key", l_key},
+      {"maps", l_maps},
+      {"pager", l_pager},
+      {NULL, NULL},
   };
   luaL_setfuncs(L, fns, 0);
   lua_pushcfunction(L, l_print);

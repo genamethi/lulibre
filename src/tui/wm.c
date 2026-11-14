@@ -47,11 +47,107 @@ void wm_init(struct tui *t) {
   wm_place_preview(t); /* as init.lua said */
 }
 
+int wm_workspace_id(const char *name) {
+  const char *names[] = {"library", "review", "sync", "config"};
+  for (int i = 0; i < 4; i++)
+    if (!strcmp(name, names[i]))
+      return i;
+  return -1;
+}
+const char *wm_workspace_name(int id) {
+  const char *names[] = {"library", "review", "sync", "config"};
+  return id >= 0 && id < 4 ? names[id] : "custom";
+}
+
+static void save_workspace(struct tui *t) {
+  struct workspace *w = &t->workspaces[t->workspace];
+  w->root = t->root;
+  w->focus = t->focus;
+  w->nfloats = t->nfloats;
+  memcpy(w->floats, t->floats, sizeof w->floats);
+  w->peek = t->peek;
+  w->preview_note = t->preview_note;
+  w->last_window = t->last_window;
+  w->last_panel = t->last_panel;
+  w->screen_tab = t->screen_tab;
+}
+
+static void load_workspace(struct tui *t, int id) {
+  struct workspace *w = &t->workspaces[id];
+  t->workspace = id;
+  t->root = w->root;
+  t->focus = w->focus;
+  t->nfloats = w->nfloats;
+  memcpy(t->floats, w->floats, sizeof w->floats);
+  t->peek = w->peek;
+  t->preview_note = w->preview_note;
+  t->last_window = w->last_window;
+  t->last_panel = w->last_panel;
+  t->screen_tab = w->screen_tab;
+  memset(w, 0, sizeof *w);
+}
+
+static void workspace_select(struct tui *t, int id, int interactive) {
+  if (id < 0 || id >= TABS_MAX || id == t->workspace)
+    return;
+  struct node *all[32];
+  int n = t->root ? wm_leaves(t, all, 32) : 0;
+  for (int i = 0; i < n; i++)
+    if (all[i]->cls->hide)
+      all[i]->cls->hide(t, all[i]->state);
+  save_workspace(t);
+  load_workspace(t, id);
+  if (!t->root)
+    wm_init(t);
+  t->key_scope = NULL;
+  t->km->npending = 0;
+  if (interactive)
+    t->mode = MODE_NORMAL;
+  sel_clear(t);
+  struct panel *p = panel_view_owner(t);
+  if (p)
+    panel_refollow(p);
+  tui_dirty(t);
+}
+
+void wm_workspace(struct tui *t, int id) { workspace_select(t, id, 1); }
+void wm_workspace_quiet(struct tui *t, int id) { workspace_select(t, id, 0); }
+
+static int contains(const struct node *n, void *state) {
+  if (!n)
+    return 0;
+  return n->split ? contains(n->a, state) || contains(n->b, state) : n->state == state || n->under_state == state;
+}
+
+int wm_workspace_of(struct tui *t, void *state) {
+  if (contains(t->root, state))
+    return t->workspace;
+  for (int i = 0; i < t->nfloats; i++)
+    if (contains(t->floats[i], state))
+      return t->workspace;
+  for (int id = 0; id < TABS_MAX; id++) {
+    struct workspace *w = &t->workspaces[id];
+    if (contains(w->root, state))
+      return id;
+    for (int i = 0; i < w->nfloats; i++)
+      if (contains(w->floats[i], state))
+        return id;
+  }
+  return -1;
+}
+
 void wm_free(struct tui *t) {
-  node_free(t, t->root);
-  for (int i = 0; i < t->nfloats; i++) node_free(t, t->floats[i]);
-  t->nfloats = 0;
-  t->root = t->focus = NULL;
+  save_workspace(t);
+  for (int id = 0; id < TABS_MAX; id++) {
+    load_workspace(t, id);
+    node_free(t, t->root);
+    for (int i = 0; i < t->nfloats; i++)
+      node_free(t, t->floats[i]);
+    free(t->preview_note);
+    t->preview_note = NULL;
+    t->root = t->focus = NULL;
+    t->nfloats = 0;
+  }
 }
 
 /* Nothing but previews of a book under this node. */
@@ -167,6 +263,7 @@ static void unfloat(struct tui *t, struct node *f, int destroy) {
     /* the window it was opened from, if it is still there (found by its
      * state: a node may have gone), else the one on top, else the last */
     struct node *back = f->back ? wm_leaf_of(t, f->back) : NULL;
+    if (back && back->cls != f->back_class) back = NULL;
     if (!back && t->nfloats) back = t->floats[t->nfloats - 1];
     if (!back && t->last_window) back = wm_leaf_of(t, t->last_window);
     if (!back) {
@@ -195,6 +292,7 @@ struct node *wm_float(struct tui *t, const struct view_class *cls, void *state, 
   f->full = full;
   f->fsize = size > 0.1f && size <= 1.0f ? size : 0.6f;
   f->back = t->focus ? t->focus->state : NULL;
+  f->back_class = t->focus ? t->focus->cls : NULL;
   t->floats[t->nfloats++] = f;
   t->focus = f;
   tui_dirty(t);
@@ -306,6 +404,8 @@ static int within(const struct node *root, const struct node *n) {
 }
 
 static void close_node(struct tui *t, struct node *n) {
+  void *back_state = n->back;
+  const struct view_class *back_class = n->back_class;
   if (!n->split && n->under_cls) {
     /* a view shown over the list: closing it brings the list back */
     if (n->cls->destroy) n->cls->destroy(t, n->state);
@@ -333,6 +433,10 @@ static void close_node(struct tui *t, struct node *n) {
     struct node *f = p;
     while (f->split) f = f->a;
     t->focus = f;
+  }
+  if (had_focus && back_state) {
+    struct node *back = wm_leaf_of(t, back_state);
+    if (back && back->cls == back_class) t->focus = back;
   }
   tui_dirty(t);
 }
@@ -436,6 +540,13 @@ void wm_place_preview(struct tui *t) {
 }
 
 void wm_undock(struct tui *t, void *state) {
+  int workspace = wm_workspace_of(t, state), before = t->workspace;
+  if (workspace >= 0 && workspace != before) {
+    wm_workspace_quiet(t, workspace);
+    wm_undock(t, state);
+    wm_workspace_quiet(t, before);
+    return;
+  }
   struct node *stack[64];
   int n = 0;
   for (int i = 0; i < t->nfloats; i++)

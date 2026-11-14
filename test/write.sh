@@ -79,7 +79,7 @@ for _, f in ipairs(wit.get(1)) do id[f.field] = f.alts[1].id end
 print("filter|" .. #bookman.ids("is:proposed"))
 print("accept|" .. tostring(wit.accept(id.title)))
 print("reject|" .. tostring(wit.reject(id.authors)))
-print("marked|" .. bookman.get(1).title .. "|" .. #wit.get(1) .. "|" .. wit.get(1)[1].alts[1].decision)
+print("marked|" .. bookman.get(1).title .. "|" .. #wit.get(1,{deep=true}) .. "|" .. wit.get(1,{deep=true})[1].alts[1].decision)
 -- another review of its own, which writing the first leaves as it is
 local first = wit.current()
 local other = wit.new("other")

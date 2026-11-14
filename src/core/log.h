@@ -38,6 +38,7 @@ void log_msg(int level, const char *fmt, ...) PRINTF(2, 3);
 
 const char *log_level_name(int level);
 uint64_t log_seq(void);    /* entries written so far */
+uint64_t log_warnings(void);
 uint64_t log_errors(void); /* of them, errors */
 
 /* Call fn for each entry still held, oldest first. The log is locked

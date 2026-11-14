@@ -172,6 +172,42 @@ cmdman.create("demowits", function()
   note("wits")
 end)
 
+
+cmdman.create("workspacefixture",function()
+  local wit=require "wit"
+  local previous=wit.current()
+  local id=wit.new("Workspace fixture")
+  wit.set(2,{{field="title",value="Workspace proposal",source="fixture"},{field="title",value="Workspace alternative",source="other fixture"}},id)
+  require("lulib._review").open(nil,{review=id})
+  wit.discard(id);wit.open(previous)
+  note("workspace fixture closed")
+end)
+local decision_review
+cmdman.create("decisionfixture",function()
+  local wit=require "wit"
+  local store=require "store"
+  local calibre=store.calibre;store.calibre=function() return true end
+  local previous=wit.current()
+  decision_review=wit.new("Decision fixture")
+  wit.set(1,{{field="title",value="Decision title",source="fixture"},
+    {field="authors",value="Decision author",source="fixture"}},decision_review)
+  wit.set(2,{{field="title",value="Reject this book",source="fixture"}},decision_review)
+  require("lulib._review").open(nil,{review=decision_review})
+  store.calibre=calibre
+  wit.discard(decision_review);wit.open(previous)
+end)
+cmdman.create("decisionstate",function(o)
+  local wit=require "wit"
+  local summary=wit.summary(decision_review)
+  note("decision|"..o.args.."|"..summary.books.."|"..summary.accepted.."|"..summary.unresolved)
+end)
+cmdman.create("workspacestate",function(o)
+  local p=uiman.preview()
+  note("workspace|"..o.args.."|"..tostring(uiman.workspace()).."|"..tostring(p and p.book))
+end)
+keymap.set("n","g%",function(o)
+  note("workspace context|"..tostring(o.book).."|"..table.concat(o.selection,","))
+end)
 -- One preview, a review book outside the main cursor, and three indexed pages.
 local proof_location
 cmdman.create("evidencereview", function()
@@ -332,6 +368,51 @@ keys(":lua keymap.set('keyproof', '`', 'own')\r", 0.4)
 keys("`", 0.3)       # screen actions also take precedence over utilities
 keys("q", 0.4)
 
+
+# Core tabs retain their own views, selections and preview context.
+keys(":lua uiman.mark(1,true)\r",0.3)
+keys(":workspacefixture\r",0.6)
+keys("g%",0.3)
+keys(" ",0.3)
+keys("v",0.3)
+keys(":enter\r",0.3)  # a Library command cannot use its hidden cursor
+keys(":filter title:missing\r",0.3)
+keys(":prompt filter\r",0.3)
+keys(":pick books\r",0.3)
+keys(":lua note('ownership filter|'..uiman.filter())\r",0.3)
+keys(":workspacestate first\r",0.3)
+keys("1",0.3)
+keys(":workspacestate library\r",0.3)
+keys("2",0.3)
+keys(":workspacestate resumed\r",0.3)
+keys("4",0.5)
+keys(":workspacestate config\r",0.3)
+keys("2",0.3)
+keys(":workspacestate afterconfig\r",0.3)
+keys("v",0.3)
+keys("\r",0.3)          # Enter edits the Review field
+keys("\x15Edited via Enter\r",0.4)
+keys(":lua note('enter edit|'..require('wit').accepted(2,'title').value)\r",0.3)
+keys("c",0.3)
+keys(":lua note('clear edit|'..#require('wit').accepted(2,'title').value)\r",0.3)
+keys(":lua require('wit').unmark(require('wit').accepted(2,'title').id)\r",0.3)
+keys("q",0.5)
+keys(":lua uiman.mark(1,false)\r",0.3)
+keys(":decisionfixture\r",0.6)
+keys("E",0.5)
+source_dialog_shown = b"arxiv-snapshot" in terminal and b"Local datasets" in terminal
+keys("\x1b",0.4)      # cancelling source selection leaves the review unchanged
+keys(":move top\r",0.3) # typed/rebound movement belongs to the focused panel
+keys("a",0.4)          # header accepts the book's displayed proposals
+keys("v",0.3)          # the next book's header owns the cursor
+keys(":decisionstate accepted\r",0.3)
+keys("r",0.4)          # reject that book; cursor returns to a surviving header
+keys("v",0.3)
+keys(":decisionstate rejected\r",0.3)
+keys("w",0.4)
+keys("y\r",0.6)
+keys(":decisionstate written\r",0.3)
+keys("q",0.4)
 # Default global bindings and owning review actions work across the whole view.
 keys(":evidencereview\r", 1)
 keys("g~g!", 0.5)        # title; shared g prefix; callback and command use book 2
@@ -427,7 +508,10 @@ with open(os.path.join(t, "sync", "arrived.txt"), "w") as f:
     f.write("a file put in the sync folder while lulibre runs\n")
 keys(":source sync\r", 1.5)  # the folder read again
 keys(":lua note('in sync|' .. #require('bookman').ids('in:sync'))\r", 0.6)
+keys(":workspacestate sync\r",0.3)
+keys(":lua note('sync membership|'..#require('wit').scope(require('wit').sync()))\r",0.3)
 keys(":source library\r", 0.6)
+keys("q",0.3) # close the still-open Library edit form before Library commands
 keys(":lua note('jump|' .. tostring(uiman.jump(999999)))\r", 0.6)
 keys(":compwords b", 0.3)
 keys("\t\r", 0.6)
@@ -442,12 +526,19 @@ keys(":sort\r", 0.4)
 keys(":demoshared\r", 1)
 keys("jf", 0.5)
 keys(":sharedcheck\r", 0.4)
+keys("a", 0.4)
+keys(":sharedcheck\r", 0.4)
 keys("W", 0.4)
 keys("n\r", 0.4)         # declining does not submit the review's values
 keys("W", 0.4)
 keys("y\r", 1.2)
 keys(":sharedcheck\r", 0.4)
 keys("q", 0.4)
+keys("`",0.3)
+keys(":focus j\r",0.3)
+keys(":filter title:missing\r",0.3)
+keys(":lua note('console ownership|'..uiman.filter())\r",0.3)
+keys("`",0.3)
 keys(":demowait\r", 1)
 keys(":demoinput\r", 0.6)
 keys("hi\r", 0.8)
@@ -473,6 +564,7 @@ keys(":allowlocal\r", 0.8)
 keys(":reviewfixturestate\r", 0.4)
 keys("j", 0.3)             # first book's title, below its heading
 keys("a", 0.4)
+keys("k", 0.3)             # accept advanced; return to title for the expansion test
 keys("x", 0.4)             # expanding retains the title cursor
 keys("v", 0.3)
 # Collapse to the header before a first publisher proposal arrives.
@@ -497,7 +589,7 @@ keys("v", 0.3)
 keys("\x1bX", 0.4)        # collapse every loaded book
 keys("v", 0.3)
 keys("\x1bX", 0.4)
-keys("\x1bn", 0.5)          # load the third saved result on request
+pump(0.5)                 # scrolling has automatically loaded further books
 keys(":reviewfixturestate\r", 0.4)
 keys("d", 0.4)
 keys("y\r", 0.4)
@@ -547,6 +639,20 @@ check("and the items are read again after it; keymap.set rebinds a screen's acti
 check("an action's refusal is shown as an error", "not this one" in text)
 check("an event in refresh runs its function, and the list reads its items again", "refreshed" in got)
 check("the list returns when it closes", "list closed|a" in got)
+check("Review Enter edits and c accepts a blank", "enter edit|Edited via Enter" in got and "clear edit|0" in got)
+check("review source picker exposes individual local sources",source_dialog_shown)
+check("header acceptance advances to the next book header", "decision|accepted|2|2|1" in got and "header row|2|1|1|0|false|proposals" in got)
+check("reject removes the book and write removes completed decisions", "decision|rejected|1|2|0" in got and "decision|written|0|0|0" in got)
+check("Library commands and prompts cannot mutate the hidden list", "ownership filter|\n" in got
+      and "enter belongs to Library" in text and "pick belongs to Library" in text)
+check("Review workspace preserves its book across Library and Configuration switches",
+      all(value in got for value in ["workspace|first|review|2","workspace|resumed|review|2",
+        "workspace|afterconfig|review|2","workspace|library|library|1","workspace|config|config|"]))
+check("Library marks do not become Review command selections", "workspace context|2|2" in got)
+check("Review preserves its displayed alternative across workspace switches",
+      got.count("live row|2|title|Workspace alternative|2|2")==2)
+check("Sync automatically uses staged files in its own review", "workspace|sync|sync|-" in got and "sync membership|1" in got)
+check("closing Review returns to Library", "workspace fixture closed" in got)
 check("review globals share local prefixes and receive the owning book in every pane", got.count("view callback|2") == 3
       and got.count("view command|2") == 3)
 check("evidence jumps to its page and bracket keys page from review", "preview|jump|2|3" in got
@@ -584,22 +690,23 @@ check("restarting scripts cancels active service work and releases its request s
 check("uiman.input lets go of on_change once answered", "on_change let go|true" in got)
 check("a task's pick cancelled late leaves the picker that took its place open",
       "after" in got and "typed" not in got)
+check("Library console commands cannot mutate the list behind the console", "console ownership|\n" in got)
 check("review shows its own suggestion beside a shared accepted value", "shared columns|Shared Beta|Shared Alpha" in got)
-check("f selects this review's contribution everywhere", "shared accepted|Shared Beta" in got)
+check("f only displays this review's contribution; a accepts it", "shared accepted|Shared Alpha\nshared accepted|Shared Beta" in got)
 check("W requires confirmation and writes this review's suggestion once", got.count("stored|1|Shared Beta") == 1)
 check("write completion returns the shared field to live", "shared accepted|live" in got)
 check("refresh callbacks can suppress unrelated list rebuilds", "refresh skipped|1" in got and "filtered reads|1" in got)
-check("local-first review opens while local preparation is blocked", "local review|2|0|0|live" in got)
-check("proposal work completes independently of review loading", "local review|2|3|1|live" in got)
+check("local-first review opens while local preparation is blocked", "local review|0|0|0|live" in got)
+check("proposal work completes independently of review loading", "local review|3|3|1|live" in got)
 check("expanding retains the selected title", "live row|1|title|Local Title 1|1|1" in got)
 check("late witnesses append without changing the displayed choice", "live row|1|title|Local Title 1|1|2" in got)
 check("Space reaches the appended offline witness", "live row|1|title|Later Title 1|2|2" in got)
-check("collapse and expansion remember the live field cursor", got.count("live row|2|languages||1|1") == 2)
-check("the next group is added on request without another dataset scan", "local review|3|3|1|Local Title 1" in got)
-check("a collapsed header exposes late proposal counts and unseen fields", "header row|1|4|3|3|false|closed" in got)
-check("Alt-X switches all loaded books between proposed fields and collapsed headers", "header row|2|4|3|3|false|proposals" in got
-      and "header row|2|4|3|3|false|closed" in got)
-check("book headers expose pending background work", "header state|1|0|0|0|true|proposals" in got)
+check("collapse and expansion remember the live field cursor", got.count("live row|3|languages||1|1") == 2)
+check("further groups load automatically without another dataset scan", "local review|3|3|1|Local Title 1" in got)
+check("a collapsed header exposes late proposal counts and unseen fields", "header row|1|4|3|2|false|closed" in got)
+check("Alt-X switches all loaded books between proposed fields and collapsed headers", "header row|3|4|3|1|false|proposals" in got
+      and "header row|3|4|3|1|false|closed" in got)
+check("book headers expose pending background work", "header state|1|2|2|0|true|proposals" in got)
 check("discarding a review cancels its proposal operation", "local generation cancelled|true" in got)
 
 if fails:

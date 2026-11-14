@@ -304,3 +304,9 @@ collapsing selects the book heading, and reopening restores the remembered field
 values or shared accepted choices. Set it to `drop` to remove stale contributions,
 or `rerun` to regenerate affected fields using the review's captured choices.
 Both operations are also available as review actions (`c` and `C` by default).
+
+`proposal_sources` defaults to `all`. Set `none` to use only file/grammar evidence,
+or list individual metadata services separated by commas, for example
+`arxiv-snapshot,zbmath-links`. Local dataset choices include `arxiv-snapshot`,
+`arxiv-title`, `openlibrary-dump` and `zbmath-links`. The proposal and additional
+sources dialogs expose the same choices with configured file readiness.

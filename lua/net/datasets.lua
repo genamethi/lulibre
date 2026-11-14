@@ -145,6 +145,7 @@ local function scan_hypergraph(f, want)
 end
 
 service.define("arxiv-snapshot", {
+  offline = true,
   ident = "arxiv", covers = "arxiv", pace = 0, hold = 0, batch = 100000,
   available = function() return M.arxiv_path() ~= nil end,
   request = function(keys)
@@ -189,6 +190,7 @@ local function isbn10(isbn)
 end
 
 service.define("openlibrary-dump", {
+  offline = true,
   ident = "isbn", covers = "openlibrary", pace = 0, hold = 0, batch = 100000,
   available = function() return datasets().path("ol_dump_editions_latest.txt.gz") ~= nil end,
   request = function(keys)
@@ -268,6 +270,7 @@ service.define("openlibrary-dump", {
 -- zbMATH's table of its links to full texts: "zbmath_id,link", the link mostly
 -- "https://arxiv.org/pdf/1111.2222.pdf". All it gives is the zbMATH number.
 service.define("zbmath-links", {
+  offline = true,
   ident = "arxiv", pace = 0, hold = 0, batch = 100000, identifies = true,
   available = function() return datasets().path("zbmath-oa_links.csv") ~= nil end,
   request = function(keys)
@@ -334,6 +337,7 @@ end
 -- titles). One pass through the file for all the titles. The record says the paper's
 -- number, so that it's proposed with the rest.
 service.define("arxiv-title", {
+  offline = true,
   ident = "title", covers = "crossref-title", pace = 0, hold = 0, batch = 100000,
   available = function() return datasets().path("arxiv-metadata-oai-snapshot.json") ~= nil end,
   request = function(keys)

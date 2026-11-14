@@ -23,7 +23,8 @@ end
 -- lets you choose the services, then runs.
 function M.enrich(ids)
   local wit = require "wit"
-  local review = wit.current()
+  local workspace = not lulib.headless and uiman.workspace() or "review"
+  local review = workspace=="sync" and wit.sync() or wit.current()
   local w = propose.settings()
   if #ids == 0 then return uiman.notify("no book selected", "error") end
   local net = require "net"
@@ -74,7 +75,7 @@ function M.enrich(ids)
   end
   local generation = require "lulib._generation"
   local operation = generation.new(ids, w, review)
-  require("lulib._review").open(nil, { review = review, operation = operation,
+  require("lulib._review").open(nil, { review = review, workspace = workspace=="sync" and "sync" or "review", operation = operation,
     on_open = function() generation.start(operation) end })
 end
 
@@ -213,6 +214,41 @@ function M.datasets()
   uiman.notify(done > 0 and ("%d fetched or already up to date: :enrich reads them before it asks anybody"):format(done) or "nothing was ticked")
 end
 
+local function source_choices(settings)
+  local datasets=require "lulib._datasets"
+  local families={ ["arxiv-snapshot"]="arxiv",["arxiv-title"]="arxiv",["openlibrary-dump"]="openlibrary",["zbmath-links"]="zbmath" }
+  local local_rows,online_rows={},{}
+  local names={};for name in pairs(require("net").services) do names[#names+1]=name end
+  table.sort(names)
+  for _,name in ipairs(names) do
+    local family=families[name]
+    local how=require("net").services[name].how
+    local is_local=family or how.offline or how.covers
+    local target=is_local and local_rows or online_rows
+    target[#target+1]={id="source_"..name,kind="check",label=name,
+      value=not settings.services or settings.services[name] or false,
+      hint=is_local and ((not how.available or how.available()) and "ready: " or "unavailable: ")
+        ..(family and datasets.state(datasets.get(family)) or "local source")
+        or "cached records; online requests require the online option"}
+  end
+  return local_rows,online_rows,names
+end
+
+--- Chooses review metadata sources, including local readiness and network permission.
+function M.review_sources(review)
+  local settings=require("wit").context(review) or propose.settings()
+  local local_sources,online_sources,names=source_choices(settings)
+  local did,values=uiman.form {title="Review metadata sources",height=0.8,sections={
+    {title="Local datasets",items=local_sources},{title="Online sources",items=online_sources},
+    {title="Requests",items={{id="online",kind="check",label="Allow online requests",value=true},
+      {id="titles",kind="check",label="Look up books without identifiers by title",value=settings.titles or false},
+      {kind="note",label="Unselected metadata suggestions leave this review; accepted values are retained."}}},
+    {title="",items={{id="run",kind="action",label="Apply sources and retrieve"}}}}}
+  if not did then return nil end
+  local services={};for _,name in ipairs(names) do if values["source_"..name] then services[name]=true end end
+  return {services=services,online=values.online,titles=values.titles}
+end
+
 local FIELDS = { { "title", "title" }, { "authors", "authors" }, { "tags", "subject" }, { "pubdate", "date" },
                  { "publisher", "publisher" }, { "series", "series" }, { "identifiers", "identifiers" } }
 
@@ -223,6 +259,8 @@ function M.propose_review(selected)
   local shown = bookman.ids(uiman.filter() or "")
   local fields = {}
   for i, f in ipairs(FIELDS) do fields[i] = { id = "f_" .. f[1], kind = "check", label = f[2], value = true } end
+  local captured=propose.settings()
+  local local_sources,online_sources,source_names=source_choices(captured)
   local did, v = uiman.form {
     title = "propose, then review", height = 0.78, label_width = 70,
     sections = {
@@ -235,6 +273,8 @@ function M.propose_review(selected)
         { id = "online", kind = "check", label = "ask online services (arXiv, Crossref ...) for what is not yet kept", value = false },
         { id = "titles", kind = "check", label = "  and Crossref by title, for books with no identifier", value = false },
       } },
+      { title = "Local datasets", items = local_sources },
+      { title = "Online sources", items = online_sources },
       { title = "Which fields", items = fields },
       { title = "What is there already", items = {
         { id = "over", kind = "choice", label = "a field that has a value", value = 1, choices = {
@@ -264,8 +304,11 @@ function M.propose_review(selected)
     end
   end
   if not any then return uiman.notify("no field is ticked", "error") end
-  local review <const> = wit.current()
-  local w = propose.settings()
+  local workspace <const> = not lulib.headless and uiman.workspace() or "review"
+  local review <const> = workspace=="sync" and wit.sync() or wit.current()
+  local w = captured
+  w.services={}
+  for _,name in ipairs(source_names) do if v["source_"..name] then w.services[name]=true end end
   w.online, w.titles = v.online, v.titles
   w.only = only
   w.min = v.floor
@@ -274,7 +317,7 @@ function M.propose_review(selected)
   local generation = require "lulib._generation"
   local operation = generation.new(ids, w, review, { accept = v.accept })
   if did == "review" then
-    require("lulib._review").open(nil, { review = review, operation = operation,
+    require("lulib._review").open(nil, { review = review, workspace = workspace=="sync" and "sync" or "review", operation = operation,
       on_open = function() generation.start(operation) end })
   else generation.start(operation) end
 end

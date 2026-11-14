@@ -245,6 +245,7 @@ static void history_step(struct tui *t, int dir) {
 }
 
 void tui_prompt(struct tui *t, enum prompt_kind kind, const char *initial) {
+  if ((kind == PROMPT_FILTER || kind == PROMPT_SEARCH) && !tui_library_context(t, "Library search/filter")) return;
   /* a question still open is answered "cancelled" before the line is reused,
    * or whoever asked it would wait for ever */
   if (t->prompt == PROMPT_INPUT && kind != PROMPT_INPUT) tui_input_cancel(t);
