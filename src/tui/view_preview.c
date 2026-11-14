@@ -493,7 +493,7 @@ static void hide(struct tui *t, void *state) {
 static void draw(struct tui *t, void *state, struct rect r, int focused) {
   struct pstate *ps = state;
   struct ncplane *n = t->std;
-  sqlite3_int64 cur = t->peek ? t->peek : rows_current(t);
+  sqlite3_int64 cur = t->peek ? t->peek : t->workspace == 0 ? rows_current(t) : 0;
   if (cur != ps->book || ps->rows_gen != t->rows.gen) {
     int same = cur == ps->book;
     int page = ps->page, scroll = ps->scroll;
@@ -966,7 +966,7 @@ int preview_position(struct tui *t, sqlite3_int64 *book, int *page, int *indexed
 int preview_locate(struct tui *t, sqlite3_int64 book, sqlite3_int64 file, long long stamp,
                    int page, const char *needle, double y, const char **error) {
   struct pstate *ps = target(t);
-  sqlite3_int64 current = t->peek ? t->peek : rows_current(t);
+  sqlite3_int64 current = t->peek ? t->peek : t->workspace == 0 ? rows_current(t) : 0;
   struct panel *owner = panel_view_owner(t);
   if (owner) panel_points_at(owner, &current);
   if (!ps || current != book) { *error = "The selected book changed. Choose the evidence again."; return 0; }

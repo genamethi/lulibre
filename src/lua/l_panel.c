@@ -100,6 +100,7 @@ struct pevent {
   char key[32];
   char *value, *item;
   struct pevent *next;
+  int near_end;
 };
 
 /* The panel itself belongs to the interface thread; this, the script's side
@@ -166,6 +167,8 @@ static int event_push(lua_State *L, const struct pevent *e) {
   else
     lua_pushnil(L);
   lua_newtable(L);
+  lua_pushboolean(L, e->near_end);
+  lua_setfield(L, -2, "near_end");
   if (e->item) {
     lua_pushstring(L, e->item);
     lua_setfield(L, -2, "key");
@@ -235,6 +238,7 @@ static void on_event(struct panel *p, const char *key, int row, const char *valu
   e->row = row;
   e->value = value ? xstrdup(value) : NULL;
   if (p) {
+    e->near_end = panel_near_end(p);
     const char *item = panel_row_key(p, row, &e->revision);
     e->item = item ? xstrdup(item) : NULL;
     /* Clear obsolete evidence on the UI loop, before another frame can
@@ -474,6 +478,35 @@ static int l_panel_ui(lua_State *L) {
   lua_getfield(L, 1, "screen_tab");
   int screen_tab = lua_toboolean(L, -1) || (ctx_is_tab(place) && !is_view);
   lua_pop(L, 2);
+  int previous_workspace = t->workspace;
+  lua_getfield(L, 1, "workspace");
+  if (!lua_isnil(L, -1)) {
+    int id = wm_workspace_id(luaL_checkstring(L, -1));
+    if (id < 0)
+      return luaL_error(L, "unknown workspace");
+    if (keep_focus)
+      wm_workspace_quiet(t, id);
+    else
+      wm_workspace(t, id);
+  } else if (screen_tab && place >= 0) {
+    int id = 3;
+    if (place != ctx_named("config")) {
+      id = 4;
+      const char *name, *title;
+      for (int i = 0, c; (c = ctx_tab(i, &name, &title)) >= 0; i++) {
+        if (!strcmp(name, "config"))
+          continue;
+        if (c == place)
+          break;
+        id++;
+      }
+    }
+    if (keep_focus)
+      wm_workspace_quiet(t, id);
+    else
+      wm_workspace(t, id);
+  }
+  lua_pop(L, 1);
   struct node *was = t->focus;
   struct panel *p = panel_open(t, size, side);
   struct ui_panel *u = xcalloc(1, sizeof *u);
@@ -526,6 +559,8 @@ static int l_panel_ui(lua_State *L) {
     panel_set_preview(p, 1, 0, lua_tostring(L, -1));
   lua_pop(L, 1);
   panel_set_cursor(p, 0);
+  if (keep_focus)
+    wm_workspace_quiet(t, previous_workspace);
   return 0;
 }
 
@@ -596,6 +631,14 @@ static int m_update_ui(lua_State *L) {
   lua_getfield(L, 2, "title");
   if (lua_isstring(L, -1)) panel_set_title(p, lua_tostring(L, -1));
   lua_pop(L, 1);
+  lua_getfield(L, 2, "status");
+  if (lua_istable(L, -1)) {
+    lua_geti(L, -1, 1);
+    lua_geti(L, -2, 2);
+    panel_set_status(p, luaL_optstring(L, -2, ""), luaL_optstring(L, -1, ""));
+    lua_pop(L, 2);
+  }
+  lua_pop(L, 1);
   on_event(p, "<Update>", panel_cursor(p), NULL, (void *)(intptr_t)lua_tointeger(L, 1));
   return 0;
 }
@@ -661,6 +704,14 @@ static int m_columns_ui(lua_State *L) {
   return 0;
 }
 SEND(m_columns)
+
+static int m_status_ui(lua_State *L) {
+  struct panel *p = panel_of(L);
+  if (p)
+    panel_set_status(p, luaL_optstring(L, 2, ""), luaL_optstring(L, 3, ""));
+  return 0;
+}
+SEND(m_status)
 
 static int m_cursor_ui(lua_State *L) {
   struct panel *p = panel_of(L);
@@ -840,11 +891,11 @@ static int m_is_open(lua_State *L) {
 
 void l_panel_open(lua_State *L) {
   static const luaL_Reg methods[] = {
-      {"rows", m_rows},   {"title", m_title},     {"help", m_help},       {"columns", m_columns}, {"cursor", m_cursor},
-      {"wait", m_wait},   {"close", m_close},     {"is_open", m_is_open}, {"hide", m_hide},       {"show", m_show},
-      {"focus", m_focus}, {"preview", m_preview}, {"height", m_height},   {"keys", m_keys},       {"tabs", m_tabs},
-      {"send", m_send},   {"update", m_update},   {"detail", m_detail},   {"__gc", m_gc},         {"__close", m_close},
-      {NULL, NULL},
+      {"status", m_status}, {"rows", m_rows},   {"title", m_title},     {"help", m_help},       {"columns", m_columns},
+      {"cursor", m_cursor}, {"wait", m_wait},   {"close", m_close},     {"is_open", m_is_open}, {"hide", m_hide},
+      {"show", m_show},     {"focus", m_focus}, {"preview", m_preview}, {"height", m_height},   {"keys", m_keys},
+      {"tabs", m_tabs},     {"send", m_send},   {"update", m_update},   {"detail", m_detail},   {"__gc", m_gc},
+      {"__close", m_close}, {NULL, NULL},
   };
   luaL_newmetatable(L, MT);
   lua_pushvalue(L, -1);

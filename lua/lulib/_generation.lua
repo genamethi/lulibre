@@ -125,18 +125,26 @@ end
 -- Progress survives closing/reopening the panel. Cancel stops these owned tasks too.
 -- @tparam integer review
 -- @tparam table ids captured books to enrich
+-- @tparam[opt] table options services set, online permission, and title lookup choice
 -- @treturn boolean false when an additional lookup is already active
-function M.enrich(review, ids)
+function M.enrich(review, ids, options)
   local previous = lookups[review]
   if previous and not previous.done and not previous.cancelled then return false end
   local extra = { review = review, ids = {}, books = {}, owned = {}, tasks = {}, of = {}, failed = {} }
   for _, book in ipairs(ids) do extra.ids[#extra.ids + 1] = book; extra.books[book] = true end
   local settings = wit.context(review) or require("lulib._propose").settings()
+  if options then
+    settings=copy(settings)
+    settings.services=options.services
+    settings.online,settings.titles=options.online,options.titles
+    wit.filter_sources(review,settings.services)
+    wit.context(review,settings)
+  end
   settings.append, settings.evidence = true, true
   lookups[review] = extra; changed()
   spawn(extra, "additional sources", function()
     local cleanup <close> = setmetatable({}, { __close = function() extra.done = true end })
-    require("net").enrich_many(extra.ids, { review = review, titles = settings.titles,
+    require("net").enrich_many(extra.ids, { review = review, offline = settings.online==false, titles = settings.titles,
       services = settings.services,
       on_keys = function(book, keys)
         for _, key in ipairs(keys) do
@@ -210,6 +218,8 @@ function M.new(ids, settings, review, o)
       run.books[book] = { sources = {} }
     end
   end
+  wit.track_many(run.ids,review)
+  wit.filter_sources(review,run.settings.services)
   latest[review] = run
   wit.context(review, run.settings)
   changed()

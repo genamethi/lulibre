@@ -164,6 +164,7 @@ local open_now -- the tab while it is open: :config again comes back to it
 
 --- Opens the tab, or brings it back.
 function M.open()
+  if not lulib.headless then uiman.workspace("config") end
   if open_now and open_now:is_open() then return open_now:focus() end
   local changed = false
   local list
@@ -188,11 +189,12 @@ function M.open()
     return ("configuration   %s; w writes them to options.lua%s"):format(kept, changed and "   (only those not at their default)" or "")
   end
   local p <close> = uiman.panel {
-    title = title(), screen = "config", form = true, moves = true, side = "main",
+    title = title(), screen = "config", workspace = "config", form = true, moves = true, side = "main",
     columns = { { "Setting", 22 }, "Value", { "Set", 13 } }, rows = rows(),
   }
   open_now = p
-  local band <close> = uiman.panel { title = "the setting under the cursor", screen = "config", view = "about", focus = false,
+  p:status("Configuration", "")
+  local band <close> = uiman.panel { title = "the setting under the cursor", screen = "config", workspace = "config", view = "about", focus = false,
     columns = { { "", 14 }, "" }, rows = {} }
   local function show(at)
     local i = list[at]
@@ -230,6 +232,7 @@ function M.open()
     show(math.min(at or 1, math.max(1, #list)))
   end
   open_now = nil
+  if uiman.workspace()=="config" then uiman.workspace("library") end
 end
 
 cmdman.create("config", function(o)

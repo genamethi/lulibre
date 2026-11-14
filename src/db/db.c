@@ -194,16 +194,30 @@ static int wit_upgrade(struct db *db, char **err) {
       "UPDATE wit.wits SET decision=NULL WHERE decision='accept';";
     if (db_exec(db, migration, err)) return -1;
   } else sqlite3_finalize(st);
-  return db_exec(db,
-    "CREATE TABLE IF NOT EXISTS wit.review_fields("
-    " review INTEGER,book INTEGER,field TEXT,live TEXT,revision INTEGER NOT NULL DEFAULT 0,"
-    " PRIMARY KEY(review,book,field));"
-    "CREATE TABLE IF NOT EXISTS wit.review_context(review INTEGER PRIMARY KEY,settings TEXT NOT NULL);"
-    "CREATE TABLE IF NOT EXISTS wit.review_books(review INTEGER,book INTEGER,PRIMARY KEY(review,book));"
-    "INSERT OR IGNORE INTO wit.reviews(id,opened) SELECT DISTINCT review,0 FROM wit.wits WHERE active;"
-    "INSERT OR IGNORE INTO wit.review_fields(review,book,field) SELECT review,book,field FROM wit.wits WHERE active;"
-    "CREATE INDEX IF NOT EXISTS wit.wits_active ON wits(review,book,active);"
-    "CREATE INDEX IF NOT EXISTS wit.wits_field ON wits(book,field,active);", err);
+  st = NULL;
+  if (sqlite3_prepare_v2(db->h, "SELECT position FROM wit.review_arrivals LIMIT 0", -1, &st, NULL) != SQLITE_OK) {
+    if (db_exec(db,
+                "CREATE TABLE wit.review_arrivals(review INTEGER,book INTEGER,position INTEGER,PRIMARY "
+                "KEY(review,book),UNIQUE(review,position));"
+                "INSERT INTO wit.review_arrivals SELECT review,book,MIN(id) FROM wit.wits WHERE hidden=0 GROUP BY "
+                "review,book;",
+                err))
+      return -1;
+  } else
+    sqlite3_finalize(st);
+  return db_exec(
+      db,
+      "CREATE TABLE IF NOT EXISTS wit.review_fields("
+      " review INTEGER,book INTEGER,field TEXT,live TEXT,revision INTEGER NOT NULL DEFAULT 0,"
+      " PRIMARY KEY(review,book,field));"
+      "CREATE TABLE IF NOT EXISTS wit.review_context(review INTEGER PRIMARY KEY,settings TEXT NOT NULL);"
+      "CREATE TABLE IF NOT EXISTS wit.review_books(review INTEGER,book INTEGER,PRIMARY KEY(review,book));"
+      "CREATE TABLE IF NOT EXISTS wit.review_roles(role TEXT PRIMARY KEY,review INTEGER NOT NULL);"
+      "INSERT OR IGNORE INTO wit.reviews(id,opened) SELECT DISTINCT review,0 FROM wit.wits WHERE active;"
+      "INSERT OR IGNORE INTO wit.review_fields(review,book,field) SELECT review,book,field FROM wit.wits WHERE active;"
+      "CREATE INDEX IF NOT EXISTS wit.wits_active ON wits(review,book,active);"
+      "CREATE INDEX IF NOT EXISTS wit.wits_field ON wits(book,field,active);",
+      err);
 }
 
 /* Serialize the schema check with its upgrade so simultaneous processes cannot

@@ -70,6 +70,15 @@ edit form, the browse column ...) have their own keys, listed below.
 | `<C-w>>` `<C-w><` | grow or shrink the focused window |
 | `` ` `` | the log console, without moving the focus |
 
+## Workspaces
+
+`1` selects Library, `2` Review, `3` Sync and `4` Configuration. Each retains its
+own windows and navigation state while the other workspaces continue receiving
+updates. User-defined tab screens follow the four core tabs. Switching tabs
+preserves open views; `q` closes the focused view. Review loads subsequent book
+groups automatically as the viewport approaches the end. Review and Sync share
+field-editing controls; Sync membership follows the configured folder.
+
 ## Panels
 
 Panel movement, form editing and screen actions take precedence over normal
@@ -285,3 +294,9 @@ cmdman.create("unlabelled", function(o) uiman.filter("author:unknown no:tags " .
 Modes are `"n"` (normal), `"v"` (selecting), or both. `desc` is what the
 help overlay (`?`) shows for the key; `hidden = true` leaves it out. See
 [the Lua API](api.md).
+
+Library operations (`enter`, `filter`, `search`, `sort`, `group`, `fold`,
+`mark` and `visual`) check their owning context when executed, including through
+rebound keys and scripts. They cannot modify the hidden Library list from
+Review or another panel. Review’s Enter edits a field or expands a book header;
+`c` accepts a manual blank without changing the live record until writing.

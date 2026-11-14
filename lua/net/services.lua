@@ -77,12 +77,11 @@ local function people(list, given, family)
 end
 
 -- what Crossref registers as a book's
-local BOOKISH = { book = true, monograph = true, ["edited-book"] = true, ["reference-book"] = true, ["book-chapter"] = true,
-                  ["book-section"] = true, ["book-series"] = true, ["book-set"] = true }
+local BOOKISH = { book = true, monograph = true, ["edited-book"] = true, ["reference-book"] = true,
+                  ["book-series"] = true, ["book-set"] = true }
 
 -- a Crossref item as fields. The member that registered a DOI is the publisher
--- of a book, but often an archive for an article: an article's is its journal,
--- after a house that's known.
+-- of a whole book. An article or chapter container is not its book publisher.
 local function crossref_fields(m)
   local issued = m.issued and m.issued["date-parts"] and m.issued["date-parts"][1]
   local title = m.title and m.title[1]
@@ -92,12 +91,11 @@ local function crossref_fields(m)
     title = title .. ": " .. sub
   end
   local container = m["container-title"] and m["container-title"][1]
-  local bookish = m.type == nil or BOOKISH[m.type]
-  local layouts = require "lulib._layouts"
+  local bookish = BOOKISH[m.type]
   return {
     title = title and require("lulib._titlecase").numerals((title:gsub("%s+", " "))),
     authors = people(m.author, "given", "family"),
-    publisher = bookish and m.publisher or layouts.with_journal(layouts.known_house(m.publisher), container),
+    publisher = bookish and m.publisher or nil,
     series = bookish and container or nil,
     pubdate = issued and issued[1] and tostring(issued[1]),
     pages = pages_of(m.page),
@@ -304,8 +302,10 @@ openalex_fields = function(w)
     title = type(w.title) == "string" and (w.title:gsub("%s+", " ")) or nil,
     authors = #names > 0 and table.concat(names, " & ") or nil,
     pubdate = w.publication_date or (w.publication_year and tostring(w.publication_year)),
-    publisher = place and type(place.display_name) == "string"
-      and layouts.with_journal(layouts.known_house(place.host_organization_name), place.display_name) or nil,
+    -- Locations name hosting venues, not the publisher of an article/preprint.
+    -- https://help.openalex.org/data/locations/
+    publisher = w.type=="book" and place and place.type~="repository"
+      and layouts.known_house(place.host_organization_name) or nil,
   }
 end
 

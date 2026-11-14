@@ -31,6 +31,16 @@ local function transaction(fn)
   run(ok and "COMMIT" or "ROLLBACK")
   if not ok then error(err, 3) end
 end
+local function track_many(books, review)
+  for first=1,#books,400 do
+    local values,params={},{}
+    for i=first,math.min(first+399,#books) do
+      values[#values+1]="(?,?)";params[#params+1]=review;params[#params+1]=books[i]
+    end
+    run("INSERT OR IGNORE INTO review_books(review,book) VALUES "..table.concat(values,","),table.unpack(params))
+  end
+end
+
 local function joined(list) return type(list) == "table" and table.concat(list, ",") or list end
 local function row(id) return run("SELECT * FROM wits WHERE id=?", id)[1] end
 
@@ -47,7 +57,7 @@ end
 --- The current review, created on first use.
 -- @treturn integer review id
 function M.current()
-  local r = run("SELECT id FROM reviews ORDER BY opened DESC,id DESC LIMIT 1")[1]
+  local r = run("SELECT id FROM reviews WHERE id NOT IN (SELECT review FROM review_roles) ORDER BY opened DESC,id DESC LIMIT 1")[1]
   if r then return r.id end
   return M.new()
 end
@@ -64,6 +74,34 @@ function M.new(name)
   run("INSERT INTO reviews(id,name,opened) VALUES ((SELECT MAX(n)+1 FROM (SELECT COALESCE(MAX(id),0) AS n FROM reviews UNION ALL SELECT COALESCE(MAX(review),0) FROM wits)),?,(SELECT COALESCE(MAX(opened),0)+1 FROM reviews))", name)
   return run("SELECT last_insert_rowid() AS id")[1].id
 end
+--- The persistent review used by the Sync workspace; does not select it as current.
+function M.sync()
+  local found = run("SELECT review FROM review_roles WHERE role='sync'")[1]
+  if found and M.exists(found.review) then return found.review end
+  local previous = M.current()
+  local review = M.new("Sync")
+  run("INSERT OR REPLACE INTO review_roles VALUES('sync',?)", review)
+  M.open(previous)
+  return review
+end
+
+--- Keeps Sync membership aligned with the staged files; accepted references survive removal.
+function M.sync_scope(books)
+  local review=M.sync()
+  local present={};for _,book in ipairs(books) do present[book]=true end
+  transaction(function()
+    for _,book in ipairs(M.scope(review)) do
+      if not present[book] then
+        run("UPDATE wits SET active=0,alt=-id WHERE review=? AND book=? AND active=1",review,book)
+        run("DELETE FROM review_fields WHERE review=? AND book=?",review,book)
+        run("DELETE FROM review_books WHERE review=? AND book=?",review,book)
+      end
+    end
+    track_many(books,review)
+  end)
+  return review
+end
+
 --- Changes a review's name.
 -- @tparam integer review review id
 -- @tparam string name new display name
@@ -81,6 +119,11 @@ end
 local function select_candidate(book, field, candidate)
   run("INSERT INTO field_choices(book,field,candidate,revision) VALUES (?,?,?,1)"
       .. " ON CONFLICT(book,field) DO UPDATE SET candidate=excluded.candidate,revision=revision+1", book, field, candidate)
+  if candidate then
+    run("INSERT OR IGNORE INTO review_arrivals SELECT f.review,f.book,"
+      .."(SELECT COALESCE(MAX(position),0)+1 FROM review_arrivals a WHERE a.review=f.review)"
+      .." FROM review_fields f WHERE f.book=? AND f.field=?",book,field)
+  end
 end
 local function notify(book) evman.post("proposed", { book = book }) end
 local function archive(review, book, field)
@@ -89,6 +132,9 @@ local function archive(review, book, field)
       review, book, field, field)
 end
 local function insert(review, book, w, alt, active)
+  if not w.hidden then
+    run("INSERT OR IGNORE INTO review_arrivals SELECT ?,?,COALESCE(MAX(position),0)+1 FROM review_arrivals WHERE review=?", review, book, review)
+  end
   run("INSERT INTO wits(review,book,field,value,source,alt,score,agree,disagree,file,start,stop,ts,hidden,op,active)"
       .. " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,strftime('%s','now'),?,?,?)",
       review, book, w.field, w.value, w.source or "manual", alt, w.score, joined(w.agree), joined(w.disagree),
@@ -108,6 +154,11 @@ function M.exists(review) return run("SELECT id FROM reviews WHERE id=?", review
 function M.track(book, review)
   run("INSERT OR IGNORE INTO review_books VALUES (?,?)", review, book)
 end
+--- Registers a captured scope in one transaction, with bounded SQL parameter groups.
+function M.track_many(books, review)
+  transaction(function() track_many(books,review) end)
+end
+
 --- Review ids that requested generation or enrichment for a book.
 -- @tparam integer book book id
 -- @treturn table rows containing review ids as id
@@ -236,6 +287,19 @@ function M.add(book, w, review)
   return true
 end
 
+--- Retires unselected metadata sources in one review; accepted references remain valid.
+function M.filter_sources(review, allowed)
+  if not allowed then return end
+  transaction(function()
+    for name in pairs(require("net").services) do
+      if not allowed[name] then
+        run("UPDATE wits SET active=0,alt=-id WHERE review=? AND source=? AND active=1",review,name)
+      end
+    end
+  end)
+  notify()
+end
+
 --- The shared accepted candidate and revision; nil candidate follows live data.
 -- @tparam integer book book id
 -- @tparam string field field name
@@ -247,6 +311,17 @@ function M.accepted(book, field)
   return w, c.revision
 end
 
+local function accept_candidate(w, value, review)
+  local id=w.id
+  if value~=nil and value~=w.value then
+    id=insert(w.review,w.book,{field=w.field,value=value,source="manual",op="set"},
+      -1-run("SELECT COALESCE(MAX(id),0) AS id FROM wits")[1].id,false)
+  end
+  run("UPDATE wits SET decision=NULL WHERE id=?",id)
+  select_candidate(w.book,w.field,id)
+  baseline(review or w.review,w.book,w.field)
+end
+
 --- Accepts a candidate everywhere. An edit creates a new manual candidate.
 -- Empty text is an accepted blank field; it is distinct from following live data.
 -- @tparam integer id candidate id
@@ -254,20 +329,45 @@ end
 -- @tparam[opt] integer review review whose baseline to update; defaults to the candidate origin
 -- @treturn boolean|nil true, or nil and an explanation when the candidate does not exist
 function M.accept(id, value, review)
-  local w = row(id)
-  if not w then return nil, "no proposal " .. tostring(id) end
-  transaction(function()
-    if value ~= nil and value ~= w.value then
-      local manual = { field = w.field, value = value, source = "manual", op = "set" }
-      id = insert(w.review, w.book, manual, -1 - run("SELECT COALESCE(MAX(id),0) AS id FROM wits")[1].id, false)
-    end
-    run("UPDATE wits SET decision=NULL WHERE id=?", id)
-    select_candidate(w.book, w.field, id)
-    baseline(review or w.review, w.book, w.field)
-  end)
-  notify(w.book)
-  return true
+  local w=row(id)
+  if not w then return nil,"no proposal "..tostring(id) end
+  transaction(function() accept_candidate(w,value,review) end)
+  notify(w.book);return true
 end
+
+--- Accepts captured displayed candidates together, in one transaction.
+-- @tparam table candidates list of candidate tables with id and optional edited text
+-- @tparam[opt] integer review review whose baseline to update
+-- @treturn integer number accepted
+function M.accept_many(candidates, review)
+  transaction(function()
+    for _,candidate in ipairs(candidates) do
+      local w=assert(row(candidate.id),"proposal disappeared before acceptance")
+      accept_candidate(w,candidate.edited,review)
+    end
+  end)
+  notify();return #candidates
+end
+
+--- Rejects captured alternatives together, preserving other accepted choices.
+-- @tparam table candidates list of candidate tables with id
+-- @tparam[opt] integer review review whose baseline to update
+-- @treturn integer number considered
+function M.reject_many(candidates, review)
+  transaction(function()
+    for _,candidate in ipairs(candidates) do
+      local w=row(candidate.id)
+      if w then
+        run("UPDATE wits SET decision='reject' WHERE id=?",w.id)
+        local current=choice(w.book,w.field).candidate
+        if current==w.id then select_candidate(w.book,w.field,nil) end
+        baseline(review or w.review,w.book,w.field)
+      end
+    end
+  end)
+  notify();return #candidates
+end
+
 --- Rejects this contribution. Other reviews' accepted choices remain selected.
 -- @tparam integer id candidate id
 -- @tparam[opt] integer review baseline review; defaults to candidate origin
@@ -335,11 +435,11 @@ local function read(books, o)
       grouped[f.book][f.field] = { member = f, alts = {} }
     end
     local values = {}; for i, value in ipairs(args) do values[i] = value end
-    values[#values + 1], values[#values + 2] = o.deep and 1 or 0, review
+    values[#values + 1], values[#values + 2], values[#values + 3] = o.deep and 1 or 0, o.deep and 1 or 0, review
     local candidates = run("SELECT w.*,r.name AS review_name FROM review_fields f"
       .. " JOIN wits w ON w.book=f.book AND w.field=f.field LEFT JOIN reviews r ON r.id=w.review"
       .. " LEFT JOIN field_choices c ON c.book=f.book AND c.field=f.field WHERE " .. where
-      .. " AND ((w.active=1 AND (? OR w.hidden=0)) OR w.id=c.candidate)"
+      .. " AND ((w.active=1 AND (? OR w.hidden=0) AND (? OR COALESCE(w.decision,'')<>'reject')) OR w.id=c.candidate)"
       .. " ORDER BY f.book,f.field,(w.review=?) DESC,w.review,w.alt,w.id", table.unpack(values))
     for _, alt in ipairs(candidates) do
       local f = grouped[alt.book][alt.field]
@@ -419,16 +519,36 @@ function M.books(o)
   local books = {}
   for _, b in ipairs(run("SELECT DISTINCT f.book FROM review_fields f LEFT JOIN field_choices c ON c.book=f.book AND c.field=f.field"
       .. " WHERE f.review=? AND (? OR c.candidate IS NOT NULL OR EXISTS(SELECT 1 FROM wits w WHERE w.review=f.review"
-      .. " AND w.book=f.book AND w.field=f.field AND w.active=1 AND w.hidden=0)) ORDER BY f.book", o.review or M.current(), o.deep and 1 or 0)) do
+      .. " AND w.book=f.book AND w.field=f.field AND w.active=1 AND w.hidden=0 AND COALESCE(w.decision,'')<>'reject'))"
+      .. " ORDER BY COALESCE((SELECT position FROM review_arrivals a WHERE a.review=f.review AND a.book=f.book),9223372036854775807),f.book", o.review or M.current(), o.deep and 1 or 0)) do
     books[#books + 1] = b.book
   end
   return books
 end
+--- Counts across the complete review, independently of displayed batches.
+-- Unresolved fields have proposals but no shared accepted candidate.
+function M.summary(review)
+  local out = run([[WITH visible AS (
+    SELECT f.book,f.field,c.candidate,COUNT(w.id) AS proposals
+    FROM review_fields f LEFT JOIN field_choices c ON c.book=f.book AND c.field=f.field
+    LEFT JOIN wits w ON w.book=f.book AND w.field=f.field
+      AND ((w.active=1 AND w.hidden=0 AND COALESCE(w.decision,'')<>'reject') OR w.id=c.candidate)
+    WHERE f.review=? AND (c.candidate IS NOT NULL OR EXISTS (
+      SELECT 1 FROM wits own WHERE own.review=f.review AND own.book=f.book
+        AND own.field=f.field AND own.active=1 AND own.hidden=0 AND COALESCE(own.decision,'')<>'reject'))
+    GROUP BY f.book,f.field
+  ) SELECT COUNT(DISTINCT book) AS books,COALESCE(SUM(proposals),0) AS proposals,
+    COUNT(*) AS fields,COALESCE(SUM(candidate IS NOT NULL),0) AS accepted,
+    COALESCE(SUM(candidate IS NULL),0) AS unresolved FROM visible]],review)[1]
+  out.submitted = run("SELECT COUNT(*) AS n FROM (SELECT book FROM review_books WHERE review=? UNION SELECT book FROM review_fields WHERE review=?)",review,review)[1].n
+  return out
+end
+
 --- Reviews with counts of visible books and shared accepted fields.
 -- @treturn table reviews with books and marked counts
 function M.reviews()
   M.current()
-  local list = run("SELECT * FROM reviews ORDER BY opened DESC,id DESC")
+  local list = run("SELECT * FROM reviews WHERE id NOT IN (SELECT review FROM review_roles) ORDER BY opened DESC,id DESC")
   for _, r in ipairs(list) do
     r.books = #M.books { review = r.id }
     r.marked = run("SELECT COUNT(*) AS n FROM review_fields f JOIN field_choices c ON c.book=f.book AND c.field=f.field"
@@ -444,6 +564,8 @@ function M.discard(review)
     run("DELETE FROM review_fields WHERE review=?", review)
     run("DELETE FROM review_context WHERE review=?", review)
     run("DELETE FROM review_books WHERE review=?", review)
+    run("DELETE FROM review_arrivals WHERE review=?", review)
+    run("DELETE FROM review_roles WHERE review=?", review)
     run("DELETE FROM reviews WHERE id=?", review)
   end)
   notify()
@@ -630,6 +752,8 @@ function M.move(from, to)
     run("DELETE FROM field_choices WHERE book=?", from)
     run("INSERT OR IGNORE INTO review_books SELECT review,? FROM review_books WHERE book=?", to, from)
     run("DELETE FROM review_books WHERE book=?", from)
+    run("DELETE FROM review_arrivals WHERE book=? AND review IN (SELECT review FROM review_arrivals WHERE book=?)",from,to)
+    run("UPDATE review_arrivals SET book=? WHERE book=?",to,from)
   end)
   notify(to)
 end

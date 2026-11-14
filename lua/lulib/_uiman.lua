@@ -39,14 +39,15 @@ end
 -- when it moves the cursor to the open one, says so, and returns nil.
 function uiman.panel(spec)
   local name = not spec.view and not spec.dialog and spec.screen
-  local open = name and newest[name]
+  local key = name and ((spec.workspace or "") .. ":" .. name)
+  local open = key and newest[key]
   if open and alive(open) and not again[taskman.self()] then
     open:focus()
     uiman.notify(("%s is already open, and the cursor is in it (:new %s opens another)"):format(name, name))
     return nil
   end
   local p = panel(spec)
-  if name then newest[name] = p end
+  if key then newest[key] = p end
   return p
 end
 
@@ -73,7 +74,7 @@ function uiman.again(name, o)
 end
 
 -- the options uiman.panel takes as they are
-local passed = { "title", "help", "columns", "follow", "preview", "height", "side", "focus", "dialog", "pass", "screen", "form", "view", "keys" }
+local passed = { "title", "help", "columns", "follow", "preview", "height", "side", "focus", "dialog", "pass", "screen", "form", "view", "keys", "workspace" }
 
 -- items: a list, an iter, or a function giving either, read again each time
 function own.read(items)
@@ -185,9 +186,9 @@ function M.list(o)
   end
   if o.band then spec.moves = true end
   local p <close> = uiman.panel(spec)
-  if not p then if o.on_open then o.on_open() end; return end
+  if not p then if o.on_open then o.on_open() end; return false end
   local band <close> = o.band and uiman.panel {
-    title = o.band.title or "", screen = o.screen, view = o.band.view, focus = false,
+    title = o.band.title or "", screen = o.screen, view = o.band.view, focus = false, workspace = o.workspace,
     columns = o.band.columns or { { "", 12 }, { "", 0 } }, rows = {},
   } or nil
   local wanted, worker
@@ -218,7 +219,7 @@ function M.list(o)
   local function publish(display)
     local key = o.cursor and o.cursor()
     p:update { rows = display, title = type(title) == "function" and title() or title, detail = band,
-      cursor = key and bykey[key] and key or nil }
+      cursor = key and bykey[key] and key or nil, status = o.status and o.status() or nil }
   end
   for k, v in pairs(o.refresh or {}) do
     local kind, fn = k, v
@@ -237,7 +238,7 @@ function M.list(o)
     local current = entry and entry.revision == displayed.revision
     if action == "<Move>" or action == "<Update>" then
       if current then
-        if o.on_select and o.on_select(entry.item, entry.row) then
+        if o.on_select and o.on_select(entry.item, entry.row, displayed) then
           items = get("read")(o.items)
           publish(rows())
         end
@@ -260,6 +261,7 @@ function M.list(o)
       publish(rows())
     end
   end
+  return true
 end
 
 -- a value as one line: a list joined by commas

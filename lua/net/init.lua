@@ -92,10 +92,11 @@ end
 -- @tparam integer book
 -- @tparam[opt] {table,...} found the file's identifiers, when the caller
 -- has them
-function M.records(book, found)
+-- @tparam[opt] table o options; services is a set of allowed service names, including cached records
+function M.records(book, found, o)
   local out = {}
   for _, k in ipairs(M.keys(book, found, { titles = true })) do
-    local answer = service.kept(k.service, k.key)
+    local answer = (not o or not o.services or o.services[k.service]) and service.kept(k.service, k.key)
     if answer then
       local ok, fields = pcall(service.services[k.service].how.record, answer, k.key)
       if ok and fields then
@@ -207,10 +208,10 @@ function M.enrich_many(ids, o)
   local covered = {}
   for name, keys in pairs(wanted) do
     local how = service.services[name].how
-    if how.covers then
+    if how.offline or how.covers then
       if not o.skip_datasets then service.ask_all(name, keys, arrived(name)) end
       for _, key in ipairs(keys) do
-        if service.kept(name, key) then
+        if how.covers and service.kept(name, key) then
           covered[how.covers] = covered[how.covers] or {}
           covered[how.covers][key] = true
         end
@@ -223,7 +224,7 @@ function M.enrich_many(ids, o)
       for _, job in ipairs(jobs) do if not job.done then taskman.cancel(job.id) end end
     end })
     for name, keys in pairs(wanted) do
-      if not service.services[name].how.covers then
+      if not service.services[name].how.covers and not service.services[name].how.offline then
         local left = {}
         for _, key in ipairs(keys) do
           if not (covered[name] and covered[name][key]) then left[#left + 1] = key end

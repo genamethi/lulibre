@@ -420,6 +420,8 @@ void ctx_placement(int ctx, char *side, float *size) {
   *size = ctx >= 0 && ctx < nctxs ? ctxs[ctx].size : 0;
 }
 
+const char *ctx_title(int ctx) { return ctx >= 0 && ctx < nctxs ? ctxs[ctx].title : NULL; }
+
 int ctx_tab(int i, const char **name, const char **title) {
   for (int c = 0; c < nctxs; c++)
     if (ctxs[c].tab && i-- == 0) {
@@ -533,7 +535,9 @@ int ctx_hint_line_if(int ctx, sbuf *out, int (*keep)(int action, const void *ud)
     sbuf k = SBUF_INIT;
     int a = ctxs[ctx].hint[h];
     if ((!keep || keep(a, ud)) && ctx_key_of(ctx, a, &k)) { /* an action left with no key is not offered */
-      sb_printf(out, "%s%s %s", n++ ? "   " : "", k.s, ctxs[ctx].actions[a - 1].name);
+      sb_printf(out, "%s%s ", n++ ? "   " : "", k.s);
+      const char *name = ctxs[ctx].actions[a - 1].name;
+      for (; *name; name++) sb_putc(out, *name == '_' ? ' ' : *name);
     }
     sb_free(&k);
   }

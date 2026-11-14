@@ -6,6 +6,16 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Restored Review Enter editing, c clearing and reject hints. Enforced Library command ownership at execution and prompt entry, including rebound commands and Library pickers.
+- Restored focus to the dialog's opening pane after closing a docked dialog; navigation and inherited Review actions no longer diverge after choosing sources.
+- Added advancing field/book acceptance and transactional A bulk acceptance; f/F now select displayed provenance without making decisions. Rejected and completed written items leave pending Review, restoring selection to the next book header.
+- Added individual metadata source selection and readiness to proposal/additional-source dialogs, filtering cached records as well as requests. Fixed local services without a network counterpart being skipped offline. Article/chapters and repository venues no longer become book publisher/series proposals.
+- Reserved stable, divided task/error/warning counter sections with five-digit minimum widths that grow without shrinking.
+
+- Added persistent Library, Review, Sync and Configuration workspaces with independent navigation and preview state. Sync follows staged files through the shared review workflow. Library marks do not leak into review command selections.
+- Persisted first-visible-proposal arrival order, appended new books without reordering existing books, and loaded subsequent batches automatically near the viewport end. Whole-review actions include unloaded books; captured membership is written in bulk.
+- Moved review identity and complete-scope book/decision/proposal/field counts into the contextual status bar. Added monochrome proposal/field and global task/error/warning icons. Removed the review’s loading explanation row and database ids/count prose from author-title headers.
+
 - Restored review information and page passages above the field list, beside a single preview (60/40 above, about 30% below). Added evidence-page navigation on `i` and expanded live identifier rows. Moved next-group loading to Alt+n so brackets always page the preview.
 - Unified normal key sequence matching across panels, forms, preview, console and pager. Normal bindings are available across a view, auxiliary panes inherit screen actions and the selected book, and local navigation, prompt input and explicit custom-panel restrictions retain precedence.
 

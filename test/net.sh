@@ -23,7 +23,7 @@ cat > "$t/net.lua" <<'LUA'
 local net = require "net"
 local wit = require "wit"
 local function say(...) local t = {} for i = 1, select("#", ...) do t[i] = tostring(select(i, ...)) end print(table.concat(t, "|")) end
-local canned = [=[{"message":{"title":["Notes on Additive Number Theory"],"author":[{"given":"Paul","family":"Erdős"}],"publisher":"Example Press","issued":{"date-parts":[[1996,5]]}}}]=]
+local canned = [=[{"message":{"type":"book","title":["Notes on Additive Number Theory"],"author":[{"given":"Paul","family":"Erdős"}],"publisher":"Example Press","issued":{"date-parts":[[1996,5]]}}}]=]
 local asked = 0
 net.services.crossref.how.request = function(keys) asked = asked + 1; return { [keys[1]] = canned } end
 -- no other online service is asked, here or anywhere: no record
@@ -350,12 +350,12 @@ expect "split-authors: several people in one, not one" "split|Yuri Manin & Matil
 expect "capture runs a pattern" "capture|Notes"
 expect "clear blanks what has a value" "clear|1|true"
 expect "zbMATH's record read" "zbmath|Some Notes|Terence Tao|2006|true"
-expect "OpenAlex's record read" "openalex|Open Work|A. Writer|2001-02-03|J. Things"
-expect "an article's publisher is its journal, not who registered it; a subtitle is joined" "crossref article|A Paper: And More|Annals of Mathematics|nil|20"
+expect "OpenAlex's record read" "openalex|Open Work|A. Writer|2001-02-03|nil"
+expect "article containers do not become book publisher or series; a subtitle is joined" "crossref article|A Paper: And More|nil|nil|20"
 expect "a book with an identifier is not asked about by title, asked or not" "no titles|false|false"
 expect "a title search: same words; not sharing some; short needs an author; other authors, another work" "title match|true|false|false|true|false"
 expect "a finder dropped in runs once and alone, reading no text" "finder|true|1|0"
-expect "a dataset not here isn't asked" "dataset absent|false|not on this machine"
+expect "a dataset not here isn't asked" "dataset absent|false|not linked in"
 expect "arXiv's snapshot read" "snapshot read|A Note on Sieve Methods|T. Tao|2022-01-03|true"
 expect "and found by grep; a key it lacks is no record" "grep finds|true|false"
 expect "Open Library's dump, through gzip, its author by key" "dump read|Dumped Book|Robin Hartshorne|Springer|1994-03-03|Graduate Texts in Mathematics|52"

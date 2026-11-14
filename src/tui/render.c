@@ -33,76 +33,61 @@ void tui_badge(struct tui *t, const char *name, const char *text, int color) {
   tui_dirty(t);
 }
 
+static void status_counter(sbuf *out, const char *icon, uint64_t value, int *width) {
+  char digits[32];
+  int n=snprintf(digits,sizeof digits,"%llu",(unsigned long long)value);
+  if (*width<5) *width=5;
+  if (*width<n) *width=n;
+  sb_printf(out,"│ %s %*llu ",icon,*width,(unsigned long long)value);
+}
+
 static void draw_status(struct tui *t, int y) {
   struct ncplane *n = t->std;
   struct rows *r = &t->rows;
   int W = t->cols_n;
   dr_style(n, C_DEFAULT, theme.bar_bg, 0);
   dr_fill(n, y, 0, W);
-
-  const char *mode = t->mode == MODE_VISUAL ? " SELECT " : t->mode == MODE_PROMPT ? " TYPE "
-                   : t->mode == MODE_PICKER ? " FIND " : " NORMAL ";
-  dr_style(n, theme.on_accent, t->mode == MODE_VISUAL ? theme.warn : theme.accent, A_BOLD);
-  int x = dr_text(n, y, 0, W, mode);
-  if (r->source) { /* the list is showing the sync folder, not the library */
-    dr_style(n, theme.on_accent, theme.ok, A_BOLD);
-    x += dr_text(n, y, x, W - x, " SYNC ");
+  const char *mode = t->mode == MODE_VISUAL   ? "SELECT"
+                     : t->mode == MODE_PROMPT ? "TYPE"
+                     : t->mode == MODE_PICKER ? "FIND"
+                                              : "NORMAL";
+  char mode_text[24];
+  snprintf(mode_text, sizeof mode_text, " %s ", mode);
+  int x = dr_text(n, y, 0, W, mode_text);
+  const char *left = NULL, *context = NULL;
+  int has_context = panel_status(t, &left, &context);
+  if (!has_context)
+    left = t->workspace == 0 ? (r->filter && *r->filter ? r->filter : "Library") : wm_workspace_name(t->workspace);
+  sbuf right = SBUF_INIT, local = SBUF_INIT;
+  if (has_context && context && *context)
+    sb_printf(&local, "%s   ", context);
+  if (t->workspace == 0 && !has_context) {
+    if (r->nmarks)
+      sb_printf(&local, "%d marked   ", r->nmarks);
+    sb_printf(&local, "%d/%d   ", r->n ? r->cur + 1 : 0, r->n);
   }
-  for (int i = 0; i < t->nbadges && x < W / 2; i++) { /* what scripts say is going on */
-    dr_style(n, theme.on_accent, t->badges[i].color, A_BOLD);
-    x += dr_text(n, y, x, 1, " ");
-    x += dr_text(n, y, x, W / 2 - x, t->badges[i].text);
-    x += dr_text(n, y, x, 1, " ");
-  }
-
-  /* right side first, so the filter gets whatever is left */
-  sbuf right = SBUF_INIT;
-  if (sched_live(t->app)) sb_printf(&right, "%d task%s   ", sched_live(t->app),
-                                    sched_live(t->app) == 1 ? "" : "s");
-  if (t->progress) sb_printf(&right, "%s   ", t->progress);
-  uint64_t unseen = log_errors() - t->errors_seen;
-  if (unseen) sb_printf(&right, "%llu error%s (%s)   ", (unsigned long long)unseen, unseen == 1 ? "" : "s",
-                        key_hint("console"));
-  if (t->indexing) sb_printf(&right, "indexing %d/%d   ", t->ix_done, t->ix_total);
-  if (r->search) sb_printf(&right, "/%s: %d   ", r->search, r->nhits);
-  if (r->nmarks) sb_printf(&right, "%d marked   ", r->nmarks);
-  if (r->n) sb_printf(&right, "%d/%d", r->cur + 1, r->n);
-  else sb_puts(&right, "0");
-  if (r->running) sb_puts(&right, " …");
-  else sb_printf(&right, "  %.0f ms", r->took * 1000);
-  sb_putc(&right, ' ');
-  int rw = dr_width(right.s, right.len);
-  if (rw < W - x) {
-    dr_style(n, theme.dim, theme.bar_bg, 0);
-    dr_text(n, y, W - rw, rw, right.s);
-  } else {
-    rw = 0;
-  }
+  uint64_t errors=log_errors()-t->errors_seen, warnings=log_warnings()-t->warnings_seen;
+  if (t->indexing)
+    sb_printf(&local, "indexing %d/%d   ", t->ix_done, t->ix_total);
+  for (int i = 0; i < t->nbadges; i++)
+    sb_printf(&local, "%s   ", t->badges[i].text);
+  if (t->progress)
+    sb_printf(&local, "%s   ", t->progress);
+  status_counter(&right,"⏳︎",(uint64_t)sched_live(t->app),&t->counter_width[0]);
+  status_counter(&right,"",errors,&t->counter_width[1]);
+  status_counter(&right,"",warnings,&t->counter_width[2]);
+  sb_puts(&right,"│");
+  int rw = dr_width(right.s ? right.s : "", right.len);
+  if (rw > W - x - 4)
+    rw = W - x - 4 > 0 ? W - x - 4 : 0;
+  dr_text(n, y, W - rw, rw, right.s ? right.s : "");
+  int lw = dr_width(local.s ? local.s : "", local.len), limit = W - x - rw - 18;
+  if (lw > limit)
+    lw = limit > 0 ? limit : 0;
+  dr_text(n, y, W - rw - lw, lw, local.s ? local.s : "");
+  dr_text(n, y, x + 1, W - rw - lw - x - 2, left ? left : "");
   sb_free(&right);
-
-  int avail = W - x - rw - 2;
-  if (r->error || r->search_error) {
-    dr_style(n, theme.error, theme.bar_bg, 0);
-    dr_text(n, y, x + 1, avail, r->error ? r->error : r->search_error);
-  } else if (r->filter && r->filter[0]) {
-    /* a narrowed list says so, and how to get everything back */
-    int end = x + 1 + avail, fx = x + 1;
-    dr_style(n, theme.warn, theme.bar_bg, A_BOLD);
-    fx += dr_text(n, y, fx, end - fx, "filter ");
-    dr_style(n, C_DEFAULT, theme.bar_bg, A_BOLD);
-    fx += dr_text(n, y, fx, end - fx, r->filter);
-    char *hint = xasprintf("   %d of %d   %s shows all", r->nall, r->total, key_hint("filter"));
-    if (!r->running && fx + dr_width(hint, strlen(hint)) <= end) {
-      dr_style(n, theme.dim, theme.bar_bg, 0);
-      dr_text(n, y, fx, end - fx, hint);
-    }
-    free(hint);
-  } else {
-    dr_style(n, theme.dim, theme.bar_bg, 0);
-    char *what = r->group && !r->source ? xasprintf("all books, by %s", r->group) : NULL;
-    dr_text(n, y, x + 1, avail, r->source ? "every file in the sync folder" : what ? what : "all books");
-    free(what);
-  }
+  sb_free(&local);
 }
 
 /* The bottom line, and the lines above it that a long question or message
@@ -195,66 +180,54 @@ static void draw_bottom(struct tui *t, int y, const struct bottom *b) {
  * view takes the list's place while it is open. The sync folder's tab is
  * there once one is set. */
 
-static int count_books(struct tui *t, const char *where) {
-  sqlite3_stmt *st;
-  int n = 0;
-  char sql[96];
-  snprintf(sql, sizeof sql, "SELECT count(*) FROM books WHERE %s", where);
-  if (sqlite3_prepare_v2(t->app->db.h, sql, -1, &st, NULL) != SQLITE_OK) return 0;
-  if (sqlite3_step(st) == SQLITE_ROW) n = sqlite3_column_int(st, 0);
-  sqlite3_finalize(st);
-  return n;
-}
-
 /* The command a click on tab i runs, in buf; NULL past the last tab. */
 const char *tab_command(const struct tui *t, int i, char *buf, size_t size) {
-  int sync = app_str(t->app, S_SYNC_DIR)[0] != '\0';
-  const char *name = i == 0 ? "library" : i == 1 && sync ? "sync" : NULL, *title;
-  if (!name && ctx_tab(i - 1 - sync, &name, &title) < 0) return NULL;
+  const char *builtins[] = {"library", "review", "sync", "config"};
+  const char *name = NULL, *title;
+  if (i >= 0 && i < 4)
+    name = builtins[i];
+  else {
+    int custom = 4;
+    for (int c = 0; ctx_tab(c, &name, &title) >= 0; c++) {
+      if (!strcmp(name, "config"))
+        continue;
+      if (custom++ == i)
+        break;
+      name = NULL;
+    }
+    if (custom <= i)
+      name = NULL;
+  }
+  if (!name)
+    return NULL;
   snprintf(buf, size, "source %s", name);
   return buf;
 }
 
 static void draw_tabs(struct tui *t) {
-  struct ncplane *n = t->std;
-  dr_style(n, theme.dim, theme.bar_bg, 0);
-  dr_fill(n, 0, 0, t->cols_n);
-  int sync = app_str(t->app, S_SYNC_DIR)[0] != '\0';
-  char label[TABS_MAX][96];
-  int on[TABS_MAX], bg[TABS_MAX], k = 0;
-  int open = t->screen_tab ? panel_place(t->screen_tab) : -1;
-  snprintf(label[k], sizeof label[k], " %d  Library  %d ", k + 1, count_books(t, "id > 0"));
-  on[k] = open < 0 && t->rows.source == 0, bg[k++] = theme.accent;
-  if (sync) {
-    snprintf(label[k], sizeof label[k], " %d  Sync folder  %d ", k + 1, count_books(t, "id < 0"));
-    on[k] = open < 0 && t->rows.source == 1, bg[k++] = theme.ok;
-  }
-  const char *name, *title;
-  for (int i = 0, c; k < TABS_MAX && (c = ctx_tab(i, &name, &title)) >= 0; i++) {
-    snprintf(label[k], sizeof label[k], " %d  %s ", k + 1, title);
-    on[k] = open == c, bg[k++] = theme.accent;
-  }
-  t->tab_n = k;
+  dr_style(t->std, C_DEFAULT, theme.bar_bg, 0);
+  dr_fill(t->std, 0, 0, t->cols_n);
   int x = 0;
-  for (int i = 0; i < k; i++) {
-    dr_style(n, on[i] ? theme.on_accent : theme.bar_fg, on[i] ? bg[i] : theme.bar_bg, on[i] ? A_BOLD : 0);
+  t->tab_n = 0;
+  for (int i = 0; i < TABS_MAX; i++) {
+    char cmd[128];
+    if (!tab_command(t, i, cmd, sizeof cmd))
+      break;
+    const char *name = cmd + 7;
+    const char *label = i == 0   ? "Library"
+                        : i == 1 ? "Review"
+                        : i == 2 ? "Sync"
+                        : i == 3 ? "Configuration"
+                                 : ctx_title(ctx_named(name));
+    char text[128];
+    snprintf(text, sizeof text, " %d  %s ", i + 1, label ? label : name);
+    dr_style(t->std, C_DEFAULT, i == t->workspace ? theme.accent : theme.bar_bg, i == t->workspace ? A_BOLD : 0);
     t->tab_x[i] = x;
-    x += dr_text(n, 0, x, t->cols_n - x, label[i]);
+    x += dr_text(t->std, 0, x, t->cols_n - x, text);
     t->tab_x[i + 1] = x;
-    dr_style(n, theme.border, theme.bar_bg, 0);
-    if (i + 1 < k) x += dr_text(n, 0, x, t->cols_n - x, "│");
-  }
-  char hint[200];
-  if (open >= 0 || t->rows.source)
-    snprintf(hint, sizeof hint, "%s back to the library", key_hint("source 1"));
-  else if (sync)
-    snprintf(hint, sizeof hint, "%s shows what is waiting in the sync folder", key_hint("source 2"));
-  else
-    hint[0] = '\0';
-  int hw = dr_width(hint, strlen(hint));
-  if (hw && x + hw + 3 < t->cols_n) {
-    dr_style(n, theme.dim, theme.bar_bg, 0);
-    dr_text(n, 0, t->cols_n - hw - 1, hw, hint);
+    t->tab_n++;
+    dr_style(t->std, theme.border, theme.bar_bg, 0);
+    x += dr_text(t->std, 0, x, t->cols_n - x, "│");
   }
 }
 

@@ -63,9 +63,9 @@ $T send-keys -t s ":sync $t/more" Enter
 wait_for screen_has "is the sync folder for now" || true
 check ":sync DIR is read while it reads" screen_has "is the sync folder for now"
 start=$(date +%s)
-$T send-keys -t s q
+$T send-keys -t s :q Enter
 wait_for ended || true
-check "q: lulibre ends without waiting for tesseract" ended
+check ":q ends lulibre from Sync without waiting for tesseract" ended
 check "and in moments" [ $(($(date +%s) - start)) -le 5 ]
 check "it said why it took a moment" screen_has "stopping the indexer"
 check "tesseract is stopped" sh -c "! kill -0 $(cat "$t/pid") 2>/dev/null"

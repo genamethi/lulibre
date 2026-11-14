@@ -22,6 +22,7 @@ M.services = {}
 M.FORGET = 30 * 86400
 
 local function valid(how)
+  assert(how.offline==nil or type(how.offline)=="boolean","offline must be a boolean")
   for _, field in ipairs { "pace", "hold" } do
     local value = how[field]
     assert(value == nil or type(value) == "number" and value >= 0 and value < math.huge,
@@ -34,7 +35,7 @@ end
 
 --- Defines a service.
 -- @tparam string name
--- @tparam table how `{ ident=, pace=, hold=, batch=, batchable=, rate_group=, request=, record= }`:
+-- @tparam table how `{ ident=, pace=, hold=, batch=, batchable=, rate_group=, offline=, request=, record= }`:
 -- ident, the identifier type it is asked by ("doi", "isbn", "arxiv"), a list of
 -- them, or "title" for the book's folded title (net.keys);
 -- pace, the seconds between two requests; hold, the seconds it is left

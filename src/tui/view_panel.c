@@ -19,7 +19,7 @@ struct panel {
   struct tui *t;
   int refs; /* the window and the opener */
   int open;
-  char *title, *help;
+  char *title, *help, *status_left, *status_right;
   char **tabs; /* names shown in the bar after the title; the script switches between them */
   int ntabs, tab;
   int tab_x[PANEL_TABS], tab_w[PANEL_TABS]; /* where each was drawn, for the mouse */
@@ -51,6 +51,9 @@ struct panel {
   int form;
   char **names, **change; /* each field's name; its change in a staged form, NULL for none */
   int nfields, editing;   /* the row being typed, or -1 */
+  int workspace;
+  void *opener;
+  const struct view_class *opener_class;
   int of_screen; /* a view of that screen's place beside its main panel, or -1 */
 };
 
@@ -85,6 +88,8 @@ void panel_unref(struct panel *p) {
   free(p->rows);
   free_cols(p);
   free(p->title);
+  free(p->status_left);
+  free(p->status_right);
   free(p->help);
   free_tabs(p);
   free(p->own);
@@ -107,6 +112,9 @@ static void place_window(struct panel *p) {
 struct panel *panel_open(struct tui *t, float size, char side) {
   struct panel *p = xcalloc(1, sizeof *p);
   p->t = t;
+  p->workspace = t->workspace;
+  p->opener = t->focus ? t->focus->state : NULL;
+  p->opener_class = t->focus ? t->focus->cls : NULL;
   p->refs = 2;
   p->open = 1;
   p->title = xstrdup("");
@@ -129,25 +137,41 @@ static void form_typed(struct tui *t, const char *text, void *ud);
 
 /* a screen's main panel has gone: its views go too, a turn later, not in the
  * middle of the window's closing */
+struct close_views {
+  int place, workspace;
+};
 static void close_views(struct app *app, void *arg) {
-  int place = (int)(intptr_t)arg;
+  struct close_views *request = arg;
+  struct tui *t = app->tui;
+  if (!t || t->quit) {
+    free(request);
+    return;
+  }
+  int before = t->workspace;
+  wm_workspace_quiet(t, request->workspace);
   struct node *all[32];
-  int n = app->tui ? wm_leaves(app->tui, all, 32) : 0;
+  int n = wm_leaves(t, all, 32);
   for (int i = 0; i < n; i++) {
     struct panel *q = all[i]->cls == &view_panel ? all[i]->state : NULL;
-    if (q && q->of_screen == place) {
+    if (q && q->of_screen == request->place) {
       panel_close(q);
-      n = wm_leaves(app->tui, all, 32);
+      n = wm_leaves(t, all, 32);
       i = -1;
     }
   }
+  wm_workspace_quiet(t, before);
+  free(request);
 }
 
 /* The panel is closed for good: say so, and drop the window's reference. */
 static void gone(struct panel *p) {
   p->open = 0;
   if (p->t->key_scope == p) { p->t->key_scope = NULL; p->t->km->npending = 0; }
-  if (p->place >= 0) queue_post(LOOP_UI, close_views, (void *)(intptr_t)p->place);
+  if (p->place >= 0) {
+    struct close_views *request = xmalloc(sizeof *request);
+    *request = (struct close_views){p->place, p->workspace};
+    queue_post(LOOP_UI, close_views, request);
+  }
   if (p->editing >= 0 && p->t->input_cb == form_typed && p->t->input_ud == p) tui_input_cancel(p->t);
   if (p->t->screen_tab == p) {
     p->t->screen_tab = NULL;
@@ -209,6 +233,7 @@ void panel_show(struct panel *p) {
 /* The cursor to this panel, brought back first if it was hidden. */
 void panel_focus(struct panel *p) {
   if (!p->open) return;
+  wm_workspace(p->t, p->workspace);
   panel_show(p);
   struct node *n = wm_leaf_of(p->t, p);
   if (n) p->t->focus = n;
@@ -243,8 +268,7 @@ int panel_allows_binding(const struct binding *b, const void *panel) {
 
 /* State pointers are found in the live tree before use, never kept as nodes
  * across a window close. Auxiliary panes inherit their owning screen. */
-struct panel *panel_view_owner(struct tui *t) {
-  struct node *node = t->focus;
+struct panel *panel_owner_at(struct tui *t, struct node *node) {
   if (node && node->cls == &view_preview) node = t->last_panel ? wm_leaf_of(t, t->last_panel) : NULL;
   if (!node || node->cls != &view_panel) return NULL;
   struct panel *p = node->state;
@@ -256,6 +280,10 @@ struct panel *panel_view_owner(struct tui *t) {
     if (owner && owner->open && !owner->hidden && owner->place == p->of_screen) return owner;
   }
   return p;
+}
+
+struct panel *panel_view_owner(struct tui *t) {
+  return panel_owner_at(t, t->focus);
 }
 
 int panel_match(struct panel *p, const uint32_t *keys, int n, int *place, int *longer) {
@@ -398,6 +426,8 @@ int panel_cursor(const struct panel *p) {
 }
 
 static void follow(struct panel *p) {
+  if (p->workspace != p->t->workspace || !wm_leaf_of(p->t, p))
+    return;
   if (p->pv_set && p->open && !p->hidden) {
     struct tui *t = p->t;
     free(t->preview_note);
@@ -411,7 +441,10 @@ static void follow(struct panel *p) {
   sqlite3_int64 id = p->rows[p->cur].id; /* negative for a file staged from the sync folder */
   sqlite3_int64 was = t->peek;
   t->peek = 0;
-  if (id != 0 && id != rows_current(t)) {
+  if (t->workspace != 0) {
+    t->peek = id;
+    preview_book_changed(t);
+  } else if (id != 0 && id != rows_current(t)) {
     /* a book the list does not hold (the filter leaves it out) can still be
      * looked at: the preview shows it without the list moving */
     if (!rows_goto_id(t, id)) t->peek = id;
@@ -419,6 +452,33 @@ static void follow(struct panel *p) {
   } else if (was) {
     preview_book_changed(t);
   }
+}
+
+void panel_refollow(struct panel *p) { follow(p); }
+
+int panel_near_end(const struct panel *p) { return p->nrows - p->cur - 1 <= p->page + 2; }
+
+void panel_set_status(struct panel *p, const char *left, const char *right) {
+  free(p->status_left);
+  free(p->status_right);
+  p->status_left = left ? xstrdup(left) : NULL;
+  p->status_right = right ? xstrdup(right) : NULL;
+  tui_dirty(p->t);
+}
+
+int panel_status(struct tui *t, const char **left, const char **right) {
+  struct node *all[32];
+  int n = wm_leaves(t, all, 32);
+  for (int i = n - 1; i >= 0; i--)
+    if (all[i]->cls == &view_panel) {
+      struct panel *p = all[i]->state;
+      if (p->status_left) {
+        *left = p->status_left;
+        *right = p->status_right;
+        return 1;
+      }
+    }
+  return 0;
 }
 
 int panel_points_at(const struct panel *p, sqlite3_int64 *id) {
@@ -458,6 +518,11 @@ void panel_set_moves(struct panel *p, int moves) {
 
 void panel_set_dialog(struct panel *p, int dialog) {
   p->dialog = dialog;
+  struct node *n = wm_leaf_of(p->t, p);
+  if (dialog && n) {
+    n->back = p->opener;
+    n->back_class = p->opener_class;
+  }
 }
 
 void panel_set_reloads(struct panel *p, int reloads) {
@@ -511,6 +576,23 @@ void panel_wheel(struct panel *p, int delta) {
   int before = p->cur;
   panel_set_cursor(p, p->cur + delta);
   moved(p, before);
+}
+
+/* Rebound/typed movement commands follow the focused panel, just like keys. */
+void panel_move_command(struct panel *p, const char *args) {
+  const char *names[] = {"top", "bottom", "half-down", "half-up", "page-down", "page-up"};
+  const int actions[] = {PA_TOP, PA_BOTTOM, PA_HALF_DOWN, PA_HALF_UP, PA_PAGE_DOWN, PA_PAGE_UP};
+  int before = p->cur;
+  for (int i = 0; i < (int)ARRAY_LEN(names); i++) {
+    size_t n = strlen(names[i]);
+    if (!strncmp(args,names[i],n) && (!args[n] || args[n]==' ')) {
+      motion(p,actions[i]);
+      moved(p,before);
+      return;
+    }
+  }
+  panel_set_cursor(p,p->cur+atoi(args));
+  moved(p,before);
 }
 
 /* ---- / in a panel, as in the list: the rows holding the text (case and

@@ -38,12 +38,13 @@ end
 --- :propose [filter]: proposals for the books, for :review.
 function M.propose(ids)
   local w <const> = propose.settings()
-  local review <const> = require("wit").current()
+  local workspace <const> = not lulib.headless and uiman.workspace() or "review"
+  local review <const> = workspace=="sync" and require("wit").sync() or require("wit").current()
   require("wit").context(review, w)
   if not lulib.headless then
     local generation = require "lulib._generation"
     local operation = generation.new(ids, w, review)
-    return require("lulib._review").open(nil, { review = review, operation = operation,
+    return require("lulib._review").open(nil, { review = review, workspace = workspace=="sync" and "sync" or "review", operation = operation,
       on_open = function() generation.start(operation) end })
   end
   local books, fields = tally(ids, function(id) return propose.propose(id, w, review) end)
@@ -304,6 +305,7 @@ cmdman.create("sync", function(o)
     uiman.exec("source sync")
     return uiman.notify(("%s is the sync folder for now: :sync adds its files, :propose proposes for them"):format(dir))
   end
+  if verb == "review" then return require("lulib._review").open(nil,{review=require("wit").sync(),workspace="sync"}) end
   if verb == "beside" then return require("lulib._beside").open() end
   if verb ~= "add" and verb ~= "move" and verb ~= "drop" then
     return require("lulib._dialogs").sync(M.books(o))

@@ -27,17 +27,18 @@ end
 -- @tparam integer book
 -- @tparam[opt] table file the row of bookman.files it is read from
 -- @tparam[opt] {table,...} found the file's identifiers (lulib._ids)
+-- @tparam[opt] table services allowed service names as a set; nil includes all services
 -- @treturn {table,...} each `{ name=, kind = "record"|"embedded"|"online",
 -- fields = { [field] = value } }`; an online one has its key, ident and
 -- pages too
-function M.of(book, file, found)
+function M.of(book, file, found, services)
   local out = {}
   local b = bookman.get(book)
   if b then out[#out + 1] = { name = "record", kind = "record", fields = get("record")(b) } end
   if file and (file.title or file.author) then
     out[#out + 1] = { name = "embedded", kind = "embedded", fields = { title = file.title, authors = file.author } }
   end
-  for _, r in ipairs(require("net").records(book, found)) do
+  for _, r in ipairs(require("net").records(book, found, {services=services})) do
     out[#out + 1] = { name = r.service, kind = "online", fields = r.fields, key = r.key, ident = r.ident, pages = r.pages,
                             identifies = r.identifies }
   end

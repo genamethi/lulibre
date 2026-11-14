@@ -35,6 +35,7 @@ local sources = require "lulib._sources"
 local trust = require "trust"
 local wit = require "wit"
 
+setman.create("proposal_sources", { default="all", help="metadata sources to use: all, none, or comma-separated service names (including arxiv-snapshot, arxiv-title, openlibrary-dump, zbmath-links)" })
 local M = {}
 local rerunning = {}
 local own, get = require "lulib._expose" (M) -- internal functions (expose_modules)
@@ -49,7 +50,18 @@ function M.settings()
     setman.get("score_identified", "score_own_id", "score_other_id", "rank_group")
   local min <const>, over <const>, values <const>, top <const> =
     setman.get("propose_min", "propose_over", "propose_values", "id_top")
-  return { coverage = coverage, agreement = agreement, track = weight, near = near, same = same,
+  local selected=setman.get("proposal_sources")
+  local services
+  if selected~="all" then
+    services={}
+    if selected~="none" then
+      for name in selected:gmatch("[^,%s]+") do
+        assert(require("net").services[name],"unknown proposal source: "..name)
+        services[name]=true
+      end
+    end
+  end
+  return { services=services, coverage = coverage, agreement = agreement, track = weight, near = near, same = same,
            records = trust.records(after, near, same), decided = trust.decided(), check = check.settings(),
            identified = identified, own_id = own_id, other_id = other_id, group = group,
            min = min, over = over, values = values, top = top }
@@ -291,7 +303,7 @@ function own.once(book, w, review)
   -- an online record is a parse too, ranked beside the
   -- grammars', once compared with the pages
   local srcs, records = {}, {}
-  for _, s in ipairs(sources.of(book, file, found)) do
+  for _, s in ipairs(sources.of(book, file, found, w.services)) do
     if s.kind == "online" then
       if not s.identifies then s.check = check.record(s, file or {}, k, text, w.check) end
       -- one found by its title must be the same work, by title and authors too

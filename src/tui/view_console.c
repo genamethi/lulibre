@@ -84,6 +84,8 @@ static void draw(struct tui *t, void *state, struct rect r, int focused) {
   struct ncplane *n = t->std;
   struct gather g = {.level = cs->level};
   log_each(collect, &g);
+  if (cs->level >= LOG_WARN)
+    t->warnings_seen = log_warnings();
   t->errors_seen = log_errors(); /* whatever went wrong has now been shown */
 
   dr_bar(n, r, focused);
@@ -137,7 +139,11 @@ void console_action(struct tui *t, void *state, int action) {
     case CA_WARNINGS: cs->level = LOG_WARN; break;
     case CA_NOTICES: cs->level = LOG_INFO; break;
     case CA_EVERYTHING: cs->level = LOG_DEBUG; break;
-    case CA_CLEAR: log_clear(); cs->back = 0; break;
+    case CA_CLEAR:
+      log_clear();
+      t->warnings_seen = log_warnings();
+      cs->back = 0;
+      break;
     case CA_CLOSE:
       wm_close(t); /* frees cs */
       tui_dirty(t);

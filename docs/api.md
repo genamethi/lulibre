@@ -487,6 +487,7 @@ Retry-After's HTTP-date form.
 | `uiman.exec(line)` | run a command line |
 | `uiman.mark(id [, on])` | set or clear a book's mark; omitted `on` toggles it |
 | `uiman.jump(id)` | waits: the list's cursor to a book; false if the book is not in the list |
+| `uiman.workspace([name])` | waits: select or read the active workspace: `library`, `review`, `sync` or `config`; custom tab workspaces read as `custom`. Parked views keep their windows, selection, viewport and preview; only foreground commands switch focus |
 | `uiman.preview()` | waits: current preview `{book=, page=, indexed=}`, or nil without a preview |
 | `uiman.preview(book, location)` | waits: show indexed evidence `{file=, stamp=, page=, text=, y=}`; stamp is the file’s indexing timestamp, text an optional exact line to highlight/scroll to, y an optional normalized image position. Returns true or nil and a reason when the selected book, indexed file or page changed |
 | `uiman.filter([text])` | waits: the filter, or set it |
@@ -512,6 +513,7 @@ messages and return immediately; the cursor getter waits for the UI response.
 | Panel method | Contract |
 |---|---|
 | `p:title(text)` `p:help(text)` `p:columns(columns)` | replace the title, hint or column definitions; a column is a title or `{title, width}` |
+| `p:status(left, right)` | replace contextual status text for this panel’s workspace; remains separate from global task/error/warning indicators |
 | `p:cursor([row])` | waits: optionally select a one-based row, then return the current row, or nil for an empty/closed panel |
 | `p:is_open()` | whether the Lua handle has observed the panel as open; does not wait for UI messages |
 | `p:close()` | close the panel; subsequent closes are harmless |
@@ -527,7 +529,7 @@ record, one field to a row. Each waits until it is closed, and reads its
 items again after each key it handles and each event it refreshes on.
 Without the interface (`lulibre run`) a list prints its rows.
 Both take `uiman.panel`'s `title`, `help`, `columns`, `follow`, `preview`,
-`height`, `side`, `focus`, `dialog`, `pass`, `screen` and `keys`.
+`height`, `side`, `focus`, `dialog`, `pass`, `screen`, `keys` and `workspace`.
 
 A list's keys are a screen's actions: `scrnman.create` names the screen
 and its actions, with the keys each is on by default and what it does;
@@ -608,7 +610,7 @@ content. Keys cannot contain zero bytes. `p:rows(rows)` preserves the selected
 key and its viewport offset. If that key disappears, selection falls back to
 the nearest remaining numeric position.
 
-`p:update { rows=rows, title=title, detail=band, cursor=key }` sends a single UI operation.
+`p:update { rows=rows, title=title, detail=band, cursor=key, status={left,right} }` sends a single UI operation.
 It preserves the selection the UI has when the message arrives, including
 navigation performed while delivery was pending. It reports `<Update>` through
 `p:wait()` after application. `detail` optionally attaches an evidence panel. `cursor` optionally selects a
@@ -616,7 +618,8 @@ logical row key in that same operation, so the update notification and initial
 evidence read refer to the requested row. A missing key preserves selection.
 
 `p:wait()` returns `action, row, value, displayed`, where `displayed` contains
-`key` and `revision` captured on the UI thread. Existing callers may continue
+`key`, `revision` and `near_end` captured on the UI thread. `near_end` reports
+that the selected row is within a viewport plus two rows of the loaded end. Existing callers may continue
 using the first two or three results. Actions are queued without eviction;
 movement, refresh, reload and update notifications are coalesced.
 
@@ -637,7 +640,8 @@ start work that must follow panel creation. `cursor()` may return a logical item
 key after publication to select it and refresh its evidence. Returning nil keeps
 the current selection and viewport.
 
-`uiman.list` also accepts `on_select(item, row)`, called for delivered selection
+`uiman.list` also accepts `status()` returning `{left,right}` for publication, and
+`on_select(item, row, displayed)`, called for delivered selection
 moves and updates. Returning true republishes state changed by acknowledging
 arrivals. The callback receives the actual item, and must not assume a row is
 visible merely because it is present in the list's data.
@@ -645,3 +649,27 @@ visible merely because it is present in the list's data.
 A list's refresh callback may return false to suppress publication for an
 unrelated event. Review uses this for proposals outside its loaded book groups;
 operation-wide progress is published at work-group boundaries.
+
+A list’s `workspace` selects its workspace when opening; auxiliary views inherit
+that placement. `uiman.list` returns true after closing, false when focusing an
+already open panel, and nil in headless mode. Offscreen updates and closure do
+not activate a parked workspace.
+
+`wit.track_many(books, review)` records captured membership in one transaction
+with bounded parameter groups. `wit.summary(review)` returns `books`,
+`submitted`, `proposals`, `fields`, `accepted` and `unresolved` across the complete
+review. `wit.books` uses persisted first-visible-proposal arrival order.
+`wit.sync()` obtains Sync’s separate persistent review without selecting it as
+current; `wit.sync_scope(books)` aligns its membership with staged files while
+preserving shared accepted references.
+
+`wit.accept_many(candidates, review)` accepts captured displayed candidates in a
+single transaction; each candidate supplies `id` and optional `edited`.
+`wit.reject_many(candidates, review)` rejects captured alternatives together.
+Neither operation writes to calibre. Ordinary candidate reads exclude rejected
+alternatives; `deep=true` includes them. `wit.filter_sources(review, allowed)`
+retires unselected metadata contributions while preserving accepted references.
+`net.records(book, found, {services=...})` and
+`lulib._sources.of(book, file, found, services)` apply the same selected service
+set to cached records. A service’s `offline=true` puts it in local preparation
+even when it does not cover a network counterpart.

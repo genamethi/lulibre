@@ -203,6 +203,7 @@ void ctx_placement(int ctx, char *side, float *size);
 void ctx_add_view(int ctx, const char *name, char side, float size);
 int ctx_view(int ctx, const char *name, char *side, float *size);
 /* The i-th screen that is a tab of the bar: its place, name and title; -1 past the last. */
+const char *ctx_title(int ctx);
 int ctx_tab(int i, const char **name, const char **title);
 const char *ctx_name(int ctx);
 int ctx_is_tab(int ctx);
@@ -387,6 +388,17 @@ struct node {
   float fsize;
   int floating, full;
   void *back; /* the state of the window focused before it, which gets the focus back */
+  const struct view_class *back_class;
+};
+
+/* Parked workspaces own their windows and per-view navigation state. */
+struct workspace {
+  struct node *root, *focus, *floats[8];
+  int nfloats;
+  sqlite3_int64 peek;
+  char *preview_note;
+  void *last_window, *last_panel;
+  struct panel *screen_tab;
 };
 
 enum float_how {
@@ -396,6 +408,16 @@ enum float_how {
 };
 
 extern const struct view_class view_list, view_preview, view_panel, view_console, view_pager, view_picker;
+
+int wm_workspace_id(const char *name);
+const char *wm_workspace_name(int id);
+void wm_workspace(struct tui *t, int workspace);
+void wm_workspace_quiet(struct tui *t, int workspace);
+int wm_workspace_of(struct tui *t, void *state);
+void panel_refollow(struct panel *p);
+void panel_set_status(struct panel *p, const char *left, const char *right);
+int panel_status(struct tui *t, const char **left, const char **right);
+int panel_near_end(const struct panel *p);
 
 void wm_init(struct tui *t);
 void wm_free(struct tui *t);
@@ -678,6 +700,9 @@ int command_remove_lua(const char *name);
 /* Every command defined in Lua goes, with the lua_State (:restart-scripts). */
 void commands_drop_lua(void);
 /* Run "name args". Unknown commands report in the message line. */
+int tui_library_context(struct tui *t, const char *command);
+void panel_move_command(struct panel *p, const char *args);
+struct panel *panel_owner_at(struct tui *t, struct node *node);
 void tui_exec(struct tui *t, const char *line);
 void commands_builtin(void);
 void commands_free(void);
@@ -751,6 +776,8 @@ struct tui {
   int nbadges;
 
   struct picker *picker;
+  int counter_width[3]; /* minimum five digits; grow without shrinking */
+  uint64_t warnings_seen;
   uint64_t errors_seen; /* log errors the console has shown (core/log.h) */
   void *drag;           /* the preview a mouse drag began in, while it lasts */
   /* A click in a preview moves the cursor's window there only if it turns
@@ -781,6 +808,8 @@ struct tui {
   char *preview_note;   /* shown by the preview in place of any book (panel_set_preview) */
   int tab_x[TABS_MAX + 1]; /* where the bar's tabs were drawn: columns of their edges */
   int tab_n;               /* how many tabs it has: library, [sync folder,] the tab screens */
+  int workspace;
+  struct workspace workspaces[TABS_MAX];
   struct panel *screen_tab; /* the panel that is the bar's Configuration tab, while it is open */
   /* the views last focused among the windows and among the panels, so that
    * Tab and Esc go back to them (wm_focus_panel, wm_focus_back); found again
