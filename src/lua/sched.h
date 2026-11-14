@@ -29,7 +29,7 @@ int sched_spawn_now(struct lua_State *L, int nargs, const char *name);
 
 /* ---- for C functions that wait ----
  *
- *   struct task *t = sched_begin_wait(L);   // raises unless L is a task
+ *   struct task *t = sched_begin_wait(L, "operation");   // raises unless L is a task
  *   ... start the operation, remembering t ...
  *   return lua_yield(L, 0);
  *
@@ -39,13 +39,14 @@ int sched_spawn_now(struct lua_State *L, int nargs, const char *name);
  *   if (co) { push results onto co; sched_wake(t, nresults); }
  *
  * sched_end_wait returns NULL when the task was cancelled meanwhile. */
-struct task *sched_begin_wait(struct lua_State *L);
+struct task *sched_begin_wait(struct lua_State *L, const char *reason);
+void sched_wait_deadline(struct task *t, long long milliseconds);
 void sched_abort_wait(struct task *t); /* the operation could not start */
 struct lua_State *sched_end_wait(struct task *t);
 void sched_wake(struct task *t, int nargs);
 /* The same for a job on a worker thread (uv_queue_work): counted, so that
  * the loop is not stopped while one runs (bridge_stop waits for them). */
-struct task *sched_begin_job(struct lua_State *L);
+struct task *sched_begin_job(struct lua_State *L, const char *reason);
 struct lua_State *sched_end_job(struct task *t);
 int sched_jobs(const struct app *app); /* jobs begun and not yet ended */
 /* Raise a Lua error unless L is a task that may wait. */
@@ -86,16 +87,24 @@ void sched_open_coroutines(struct lua_State *L);
 
 /* The tasks as they were at the last change, for the interface: sent with
  * lapi_tasks_changed, the receiver's to free. */
+enum sched_task_state { TASK_RUNNABLE, TASK_WAITING, TASK_COMPLETED, TASK_FAILED, TASK_CANCELLED };
+#define SCHED_HISTORY 128
+struct sched_task_info {
+  int id, parent, cancelled, state;
+  long long created_ms, changed_ms, finished_ms, deadline_ms;
+  char name[64], reason[96], error[160];
+};
+/* Incremental owner-published updates; reset clears the receiver on restart. */
 struct sched_task_list {
-  int n;
-  struct {
-    int id, cancelled;
-    char name[64];
-  } task[];
+  int n, reset;
+  struct sched_task_info task[];
 };
 
-/* Push an array of {id=, name=, state=} onto L. */
-void sched_push_tasks(struct lua_State *L);
+/* Push detached active task diagnostics; history also includes the last 128 outcomes. */
+void sched_push_tasks(struct lua_State *L, int history);
+const char *sched_name(struct lua_State *L, const char *name);
+int sched_spawn_named(struct lua_State *L, int nargs, const char *name);
+const char *sched_state_name(int state);
 int sched_current_id(struct lua_State *L); /* 0 outside a task */
 
 #endif

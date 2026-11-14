@@ -20,6 +20,9 @@ if pid == 0:
     os.execve(bin_, [bin_, "--clean", "-L", os.path.join(t, "lib")], env)
 
 
+terminal = bytearray()
+
+
 def pump(secs):
     end = time.time() + secs
     while time.time() < end:
@@ -30,6 +33,7 @@ def pump(secs):
             data = os.read(fd, 65536)
         except OSError:
             return
+        terminal.extend(data)
         if b"\x1b[c" in data:  # notcurses asks what the terminal is; the answer ends its questions
             os.write(fd, b"\x1b[?62;22c")
 
@@ -48,8 +52,24 @@ LOOPS = [
 ]
 
 pump(3)
+line(':lua taskman.spawn_named("Diagnostic fixture",function() taskman.sleep(60000,"fixture response") end)',0.4)
+at=len(terminal)
+line(':tasks',0.4)
+waiting_shown=b'Diagnostic fixture' in terminal[at:] and b'fixture response' in terminal[at:] and b'waiting' in terminal[at:]
+os.write(fd,b'q');pump(0.3)
+line(':cancel all',0.3)
+at=len(terminal)
+line(':tasks history',0.4)
+history_shown=b'Diagnostic fixture' in terminal[at:] and b'cancelled' in terminal[at:]
+os.write(fd,b'q');pump(0.3)
+busy_shown=False
 for n, loop in enumerate(LOOPS, 1):
     line(":lua " + loop, 2.5 if n == 1 else 0.5)
+    if n==1:
+        at=len(terminal)
+        line(':tasks',0.3)
+        busy_shown=b'running' in terminal[at:] and b':lua' in terminal[at:]
+        os.write(fd,b'q');pump(0.2)
     line(":cancel all", 0.5)
     line(':lua uiman.notify("after %d")' % n, 0.5)
 line(":lua while true do end", 0.5)
@@ -77,6 +97,9 @@ def check(what, ok):
     fails += not ok
 
 
+check("task snapshot shows named waits and their reasons",waiting_shown)
+check("task history retains cancelled outcomes",history_shown)
+check("task inspection remains available while Lua is busy",busy_shown)
 check("a task that runs 2 s without waiting is reported", "has run 2." in text)
 check("and :cancel stops it", "after 1" in text)
 check("one that loops inside pcall", "after 2" in text)

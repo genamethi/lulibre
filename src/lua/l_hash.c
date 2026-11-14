@@ -78,7 +78,7 @@ static int l_md5(lua_State *L) {
   j->size = (long long)sb.st_size;
   j->mtime = db_mtime_ns(&sb);
   j->req.data = j;
-  j->task = sched_begin_job(L);
+  j->task = sched_begin_job(L, "file hashing");
   uv_queue_work(app->lloop, &j->req, h_work, h_after);
   return lua_yield(L, 0);
 }

@@ -6,6 +6,8 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Added named tasks, parent ids, accurate runnable/waiting state, wait reasons and timer deadlines. Task inspection uses incremental owner-published snapshots and remains available while Lua is busy. Added bounded recent completion/failure/cancellation history and release-level lifecycle logging for explicitly named tasks; proposal phases and metadata workers now have meaningful names.
+
 - Restored Review Enter editing, c clearing and reject hints. Enforced Library command ownership at execution and prompt entry, including rebound commands and Library pickers.
 - Restored focus to the dialog's opening pane after closing a docked dialog; navigation and inherited Review actions no longer diverge after choosing sources.
 - Added advancing field/book acceptance and transactional A bulk acceptance; f/F now select displayed provenance without making decisions. Rejected and completed written items leave pending Review, restoring selection to the next book header.

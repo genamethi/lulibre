@@ -198,7 +198,7 @@ static int to_library(lua_State *L, struct msg *m) {
   m->set = (struct op_settings){lapi_setting_str(L, S_SERVER), lapi_setting_str(L, S_USER),
                                 lapi_setting_str(L, S_PASSWORD_FILE), (int)lapi_setting_int(L, S_EMBED),
                                 (int)lapi_setting_int(L, S_WRITE_JOBS)};
-  m->task = sched_begin_wait(L);
+  m->task = sched_begin_wait(L, "library operation");
   queue_post(LOOP_WORK, submit, m);
   return lua_yield(L, 0);
 }

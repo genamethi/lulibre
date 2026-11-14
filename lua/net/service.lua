@@ -162,7 +162,7 @@ local function acquire(s)
   local transferred = false
   local cleanup <close> = setmetatable({}, { __close = function() if not transferred then release(g) end end })
   if cache_path == ":memory:" then
-    while memory_owners[g.name] do taskman.sleep(50) end
+    while memory_owners[g.name] do taskman.sleep(50,"service request slot: "..g.name) end
     memory_owners[g.name] = g
   else
     local dir = cache_path .. ".requests"
@@ -178,7 +178,7 @@ local function acquire(s)
       local rc = g.lock:exec("BEGIN EXCLUSIVE")
       if rc == sqlite3.OK then break end
       if rc ~= sqlite3.BUSY and rc ~= sqlite3.LOCKED then error(g.lock:errmsg(), 0) end
-      taskman.sleep(50)
+      taskman.sleep(50,"service request slot: "..g.name)
     end
   end
   transferred = true
@@ -195,7 +195,7 @@ local function turn(g, s)
     end
     local wait = s.next_at - stamp
     if wait <= 0 then return true end
-    taskman.sleep(math.ceil(wait * 1000))
+    taskman.sleep(math.ceil(wait * 1000),"service pacing: "..g.name)
   end
 end
 
@@ -228,7 +228,7 @@ local function start(s)
     return
   end
   s.busy = true
-  s.worker = taskman.spawn(serve, s)
+  s.worker = taskman.spawn_named("Metadata source: "..s.name, serve, s)
 end
 
 -- A worker owns its slot and captured pace/hold policy until completion. A
@@ -289,7 +289,7 @@ end
 local function await(s, waiting)
   while not waiting.answer do
     -- Also detect cancellation before serve's cleanup scope ever ran.
-    taskman.sleep(100)
+    taskman.sleep(100,"metadata result: "..s.name)
     if not waiting.answer and not live(s) then failed(s, "the service's task ended before answering") end
   end
   return waiting.answer
@@ -349,7 +349,7 @@ function M.ask_all(name, keys, fn)
   if not next(pending) then return true end
   start(s)
   while next(pending) do
-    taskman.sleep(100)
+    taskman.sleep(100,"metadata result: "..s.name)
     if not live(s) then
       for _, waiting in pairs(pending) do
         if not waiting.answer then failed(s, "the service's task ended before answering"); break end

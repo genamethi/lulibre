@@ -23,7 +23,9 @@ enum { T_READY, T_WAITING, T_DONE };
 
 struct task {
   struct lctx ctx; /* what the coroutine's extra space points at */
-  int id;
+  int id, parent, traced, outcome;
+  long long created_ms, changed_ms, finished_ms, deadline_ms;
+  char reason[96], error[160];
   char *name;
   lua_State *co;
   int ref; /* keeps the coroutine alive */
@@ -47,6 +49,8 @@ struct sched {
   struct task *all;
   struct task *limbo; /* finished, with waits still out */
   int next_id;
+  struct sched_task_info history[SCHED_HISTORY];
+  int nhistory, history_next;
   int jobs; /* worker jobs begun and not yet ended */
   atomic_int live, failed; /* read by the interface thread for its status line */
   uv_idle_t *idle;
@@ -97,17 +101,27 @@ static void enqueue(struct sched *s, struct task *t) {
 
 /* The task list as the interface shows it (:tasks), sent at each change:
  * it cannot ask the Lua thread while a task runs. */
-static void publish(struct sched *s) {
-  int n = 0;
-  for (struct task *t = s->all; t; t = t->next) n++;
-  struct sched_task_list *l = xcalloc(1, sizeof *l + (size_t)n * sizeof l->task[0]);
-  for (struct task *t = s->all; t; t = t->next) {
-    l->task[l->n].id = t->id;
-    l->task[l->n].cancelled = t->cancelled;
-    snprintf(l->task[l->n].name, sizeof l->task[l->n].name, "%s", t->name);
-    l->n++;
-  }
-  lapi_tasks_changed(s->app, l);
+const char *sched_state_name(int state) {
+  static const char *names[] = {"runnable", "waiting", "completed", "failed", "cancelled"};
+  return state >= TASK_RUNNABLE && state <= TASK_CANCELLED ? names[state] : "unknown";
+}
+
+static struct sched_task_info snapshot(struct task *t) {
+  struct sched_task_info out = {.id=t->id, .parent=t->parent, .cancelled=t->cancelled,
+    .state=t->state==T_DONE ? t->outcome : t->state==T_WAITING ? TASK_WAITING : TASK_RUNNABLE,
+    .created_ms=t->created_ms, .changed_ms=t->changed_ms, .finished_ms=t->finished_ms,
+    .deadline_ms=t->deadline_ms};
+  snprintf(out.name,sizeof out.name,"%s",t->name);
+  snprintf(out.reason,sizeof out.reason,"%s",t->reason);
+  snprintf(out.error,sizeof out.error,"%s",t->error);
+  return out;
+}
+
+static void publish(struct sched *s, struct task *t) {
+  struct sched_task_list *l=xcalloc(1,sizeof *l+(t ? sizeof l->task[0] : 0));
+  l->reset=!t;
+  if (t) { l->n=1; l->task[0]=snapshot(t); }
+  lapi_tasks_changed(s->app,l);
 }
 
 static void task_free(struct task *t) {
@@ -117,6 +131,17 @@ static void task_free(struct task *t) {
 
 static void finish(struct sched *s, struct task *t, int ok, const char *err) {
   t->state = T_DONE;
+  t->outcome=t->cancelled ? TASK_CANCELLED : ok ? TASK_COMPLETED : TASK_FAILED;
+  t->changed_ms=t->finished_ms=now_ms();
+  t->deadline_ms=0; t->reason[0]=0;
+  if (err && !ok && !t->cancelled) {
+    snprintf(t->error,sizeof t->error,"%.*s",(int)strcspn(err,"\n"),err);
+  }
+  s->history[s->history_next]=snapshot(t);
+  s->history_next=(s->history_next+1)%SCHED_HISTORY;
+  if (s->nhistory<SCHED_HISTORY) s->nhistory++;
+  if (t->traced) log_info("task %d (%s): %s after %lld ms",t->id,t->name,
+    sched_state_name(t->outcome),t->finished_ms-t->created_ms);
   s->live--;
   log_debug("task %d %s: %s", t->id, t->cancelled ? "cancelled" : ok ? "done" : "failed", t->name);
   if (!ok && !t->cancelled) {
@@ -137,7 +162,7 @@ static void finish(struct sched *s, struct task *t, int ok, const char *err) {
       *p = t->next;
       break;
     }
-  publish(s);
+  publish(s, t);
   if (t->pending == 0) {
     task_free(t);
   } else { /* freed when its last wait ends */
@@ -318,6 +343,7 @@ void sched_init(struct app *app) {
   uv_async_init(app->lloop, s->keep, NULL);
   uv_unref((uv_handle_t *)s->keep);
   app->sched = s;
+  publish(s, NULL);
   sched_watch_here(); /* the thread making the state runs it first */
 }
 
@@ -351,7 +377,7 @@ void sched_free(struct app *app) {
   app->sched = NULL;
 }
 
-int sched_spawn(lua_State *L, int nargs, const char *name) {
+static int spawn(lua_State *L, int nargs, const char *name, int traced) {
   struct app *app = lapi_app(L);
   struct sched *s = app->sched;
   struct task *t = xcalloc(1, sizeof *t);
@@ -359,6 +385,10 @@ int sched_spawn(lua_State *L, int nargs, const char *name) {
   t->ctx.task = t;
   t->s = s;
   t->id = s->next_id++;
+  struct task *parent=task_of(L);
+  t->parent=parent ? parent->id : 0;
+  t->created_ms=t->changed_ms=now_ms();
+  t->traced=traced;
   t->name = name && *name ? xstrdup(name) : xasprintf("task %d", t->id); /* taskman.spawn's */
   t->co = lua_newthread(L);
   *(struct lctx **)lua_getextraspace(t->co) = &t->ctx;
@@ -371,8 +401,23 @@ int sched_spawn(lua_State *L, int nargs, const char *name) {
   s->live++;
   enqueue(s, t);
   log_debug("task %d started: %s", t->id, t->name);
-  publish(s);
+  if (traced) log_info("task %d (%s): started; parent %d",t->id,t->name,t->parent);
+  publish(s, t);
   return t->id;
+}
+
+int sched_spawn(lua_State *L, int nargs, const char *name) { return spawn(L,nargs,name,0); }
+int sched_spawn_named(lua_State *L, int nargs, const char *name) { return spawn(L,nargs,name,1); }
+
+const char *sched_name(lua_State *L, const char *name) {
+  struct task *t=task_of(L);
+  if (!t) luaL_error(L,"taskman.name requires a task");
+  if (name) {
+    char *copy=xstrdup(name);
+    free(t->name); t->name=copy; t->traced=1; t->changed_ms=now_ms();
+    publish(t->s,t);
+  }
+  return t->name;
 }
 
 int sched_spawn_now(lua_State *L, int nargs, const char *name) {
@@ -492,12 +537,15 @@ void sched_require_task(lua_State *L) {
                   "call it from a script, a command, or taskman.spawn(function() ... end)");
 }
 
-struct task *sched_begin_wait(lua_State *L) {
+struct task *sched_begin_wait(lua_State *L, const char *reason) {
   sched_require_task(L);
   struct task *t = task_of(L);
   /* cancelled while it ran: it stops at its next wait */
   if (t->cancelled) luaL_error(L, "cancelled");
   t->state = T_WAITING;
+  t->changed_ms=now_ms(); t->deadline_ms=0;
+  snprintf(t->reason,sizeof t->reason,"%s",reason ? reason : "operation");
+  publish(t->s,t);
   t->pending++;
   waits_add(t->s, 1);
   return t;
@@ -522,6 +570,8 @@ void sched_abort_wait(struct task *t) {
     return;
   }
   t->state = T_READY;
+  t->changed_ms=now_ms(); t->deadline_ms=0; t->reason[0]=0;
+  publish(t->s,t);
   t->pending--;
   waits_add(t->s, -1);
   t->cancel_fn = NULL;
@@ -550,8 +600,8 @@ lua_State *sched_end_wait(struct task *t) {
   return t->co;
 }
 
-struct task *sched_begin_job(lua_State *L) {
-  struct task *t = sched_begin_wait(L);
+struct task *sched_begin_job(lua_State *L, const char *reason) {
+  struct task *t = sched_begin_wait(L, reason);
   t->s->jobs++;
   return t;
 }
@@ -567,6 +617,8 @@ int sched_jobs(const struct app *app) {
 
 void sched_wake(struct task *t, int nargs) {
   t->state = T_READY;
+  t->changed_ms=now_ms(); t->deadline_ms=0; t->reason[0]=0;
+  publish(t->s,t);
   t->nargs = nargs;
   enqueue(t->s, t);
 }
@@ -579,7 +631,8 @@ void sched_on_cancel(struct task *t, sched_cancel_fn *fn, void *ud) {
 static void cancel(struct sched *s, struct task *t) {
   if (t->cancelled || t->state == T_DONE) return;
   t->cancelled = 1;
-  publish(s);
+  t->changed_ms=now_ms();
+  publish(s, t);
   if (t->state == T_READY) {
     enqueue(s, t); /* finished the next time it would have run */
   } else if (t->cancel_fn) {
@@ -624,19 +677,38 @@ void sched_note_failure(struct app *app) {
   if (app->sched) atomic_fetch_add(&app->sched->failed, 1);
 }
 
-void sched_push_tasks(lua_State *L) {
-  struct sched *s = lapi_app(L)->sched;
+void sched_wait_deadline(struct task *t, long long milliseconds) {
+  t->deadline_ms=now_ms()+milliseconds;
+  publish(t->s,t);
+}
+
+static void push_info(lua_State *L, const struct sched_task_info *info, int running) {
+  lua_createtable(L,0,12);
+#define NUM(key,value) lua_pushinteger(L,value); lua_setfield(L,-2,key)
+#define STR(key,value) lua_pushstring(L,value); lua_setfield(L,-2,key)
+  NUM("id",info->id); NUM("parent",info->parent);
+  NUM("created_ms",info->created_ms); NUM("changed_ms",info->changed_ms);
+  NUM("finished_ms",info->finished_ms); NUM("deadline_ms",info->deadline_ms);
+  NUM("age_ms",(info->finished_ms ? info->finished_ms : now_ms())-info->created_ms);
+  STR("name",info->name); STR("reason",info->reason); STR("error",info->error);
+  STR("state",info->finished_ms ? sched_state_name(info->state) : info->cancelled ? "cancelling" : running ? "running" : sched_state_name(info->state));
+#undef NUM
+#undef STR
+}
+
+void sched_push_tasks(lua_State *L, int history) {
+  struct sched *s=lapi_app(L)->sched;
   lua_newtable(L);
-  int i = 0;
-  for (struct task *t = s->all; t; t = t->next) {
-    lua_createtable(L, 0, 3);
-    lua_pushinteger(L, t->id);
-    lua_setfield(L, -2, "id");
-    lua_pushstring(L, t->name);
-    lua_setfield(L, -2, "name");
-    lua_pushstring(L, t->cancelled ? "cancelling" : t->state == T_WAITING ? "waiting" : "running");
-    lua_setfield(L, -2, "state");
-    lua_rawseti(L, -2, ++i);
+  int i=0;
+  for (struct task *t=s->all;t;t=t->next) {
+    struct sched_task_info info=snapshot(t);
+    push_info(L,&info,current==t);
+    lua_rawseti(L,-2,++i);
+  }
+  if (history) for (int j=0;j<s->nhistory;j++) {
+    int at=(s->history_next-1-j+SCHED_HISTORY)%SCHED_HISTORY;
+    push_info(L,&s->history[at],0);
+    lua_rawseti(L,-2,++i);
   }
 }
 

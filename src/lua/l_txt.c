@@ -271,7 +271,7 @@ static int start(lua_State *L, long long book, long long file, int metadata) {
   j->file = file;
   j->metadata = metadata;
   j->req.data = j;
-  j->task = sched_begin_job(L);
+  j->task = sched_begin_job(L, "text extraction");
   uv_queue_work(app->lloop, &j->req, work, after);
   return lua_yield(L, 0);
 }

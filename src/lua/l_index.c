@@ -100,7 +100,7 @@ static int l_index(lua_State *L) {
   lapi_db(L); /* the index open, and the library with it */
   lua_settop(L, 1);
   lua_pushinteger(L, (lua_Integer)(intptr_t)w);
-  w->task = sched_begin_wait(L);
+  w->task = sched_begin_wait(L, "indexing");
   ui_send(L, start_ui, "index");
   return lua_yield(L, 0);
 }
