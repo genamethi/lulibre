@@ -219,6 +219,20 @@ const struct binding *keymap_feed(struct keymap *km, unsigned mode, uint32_t key
   return keymap_feed_if(km, mode, key, NULL, NULL);
 }
 
+const struct binding *keymap_match(const struct keymap *km, unsigned mode, const uint32_t *keys, int n,
+                                  keymap_allow_fn allow, const void *ud, int *longer) {
+  const struct binding *exact = NULL;
+  *longer = 0;
+  for (int i = 0; i < km->n; i++) {
+    const struct binding *b = &km->b[i];
+    if (!(b->modes & mode) || b->nkeys < n || !keys_match(km, b->keys, keys, n)) continue;
+    if (allow && !allow(b, ud)) continue;
+    if (b->nkeys > n) *longer = 1;
+    else if (!exact || (b->modes & (MODE_LIST | MODE_PREVIEW)) || !(exact->modes & (MODE_LIST | MODE_PREVIEW))) exact = b;
+  }
+  return exact;
+}
+
 const struct binding *keymap_feed_if(struct keymap *km, unsigned mode, uint32_t key,
                                     keymap_allow_fn allow, const void *ud) {
   for (int attempt = 0; attempt < 2; attempt++) {

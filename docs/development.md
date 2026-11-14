@@ -103,7 +103,12 @@ blocked longer sequences, leader keys and rebinding during a pending sequence.
 commands sharing a prefix, console access during review, screen-action
 precedence, panel-search scope, movement after a dead prefix and prompt text.
 The keyboard fixture logs command invocations in a temporary directory and
-does not copy to the system clipboard.
+does not copy to the system clipboard. It also checks application commands and
+callbacks from every review pane, owning-book context, bracket paging, evidence
+jumps, stale file/book rejection and compound-view close. `test/places.sh`
+asserts the review’s upper 60/40 split, bottom 30% list, matching page passages,
+live/proposed identifiers and restoration of the library list. Initial row
+selection and evidence publication are checked together.
 
 `test/datasets.py` checks the shell and Make dataset entry points without a
 library: listing, blank/EOF selection, argument validation, paths with spaces,
@@ -133,8 +138,10 @@ accepted references, manual blanks, hidden fields, stale/migrated baselines and
 cleared revisions. A synthetic 2,004-field review checks that membership/candidate query counts grow
 with book chunks, not fields. Live values still use the native field reader,
 with one read per displayed field in each build. It also exercises saved-review loading, unseen
-arrivals, acknowledgements, pending status and all four expansion policies.
-File timestamps are refreshed after reindexing; explicit additional-source
+arrivals, acknowledgements, pending status, live/proposed identifier rows and all four expansion policies.
+Indexed evidence fixtures check page passages, explicit source spans, author/year
+normalization, empty/missing values and cache invalidation after a changed index
+timestamp. File timestamps are refreshed after reindexing; explicit additional-source
 requests retain progress across panel reopening, reject duplicate starts and
 settle on completion or cancellation, including cancellation before a first slice.
 `test/screens.py` drives the real proposal command and Alt expansion bindings:

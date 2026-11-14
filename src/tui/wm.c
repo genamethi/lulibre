@@ -28,6 +28,7 @@ static void node_free(struct tui *t, struct node *n) {
     node_free(t, n->a);
     node_free(t, n->b);
   } else {
+    if (t->key_scope == n->state) { t->key_scope = NULL; t->km->npending = 0; }
     if (n->cls->destroy) n->cls->destroy(t, n->state);
     if (n->under_cls && n->under_cls->destroy) n->under_cls->destroy(t, n->under_state);
   }
@@ -37,7 +38,7 @@ static void node_free(struct tui *t, struct node *n) {
 void wm_init(struct tui *t) {
   struct node *root = xcalloc(1, sizeof *root);
   root->split = 'v';
-  root->ratio = 0.56f;
+  root->ratio = 0.6f;
   root->a = leaf_new(t, &view_list);
   root->b = leaf_new(t, &view_preview);
   root->a->parent = root->b->parent = root;

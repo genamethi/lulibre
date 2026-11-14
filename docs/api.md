@@ -487,6 +487,8 @@ Retry-After's HTTP-date form.
 | `uiman.exec(line)` | run a command line |
 | `uiman.mark(id [, on])` | set or clear a book's mark; omitted `on` toggles it |
 | `uiman.jump(id)` | waits: the list's cursor to a book; false if the book is not in the list |
+| `uiman.preview()` | waits: current preview `{book=, page=, indexed=}`, or nil without a preview |
+| `uiman.preview(book, location)` | waits: show indexed evidence `{file=, stamp=, page=, text=, y=}`; stamp is the file’s indexing timestamp, text an optional exact line to highlight/scroll to, y an optional normalized image position. Returns true or nil and a reason when the selected book, indexed file or page changed |
 | `uiman.filter([text])` | waits: the filter, or set it |
 | `uiman.pick(items [, {title=}])` | waits: the item picked and its index, or nil |
 | `uiman.input{prompt=, default=, suggestions=, separator=, on_change=}` | waits: the text, or nil |
@@ -525,24 +527,29 @@ record, one field to a row. Each waits until it is closed, and reads its
 items again after each key it handles and each event it refreshes on.
 Without the interface (`lulibre run`) a list prints its rows.
 Both take `uiman.panel`'s `title`, `help`, `columns`, `follow`, `preview`,
-`height`, `side`, `focus`, `dialog`, `pass` and `screen`.
+`height`, `side`, `focus`, `dialog`, `pass`, `screen` and `keys`.
 
 A list's keys are a screen's actions: `scrnman.create` names the screen
 and its actions, with the keys each is on by default and what it does;
 `keymap.set(screen, key, action)` rebinds them as it rebinds a place's
 (keys.md), and the list's bar shows the hint's actions with the keys they
 are on now. Panel movement, form editing, screen actions and explicit `keys`
-take precedence over global bindings. Utility commands remain available:
-`help`, `console`, `messages`, `prompt`, `focus`, `split`, `close`, `only` and
-`resize`. A bar-tab panel also permits `source`.
+take precedence over normal bindings; otherwise commands and Lua function
+bindings are available. Auxiliary information panes and the preview inherit
+the owning screen’s actions and command book. Focused preview bindings take
+precedence over inherited actions, and navigation stays in the focused pane.
 
-`pass = "preview yank"` permits additional global commands by their complete
-first word. Use it with a named `screen` or an explicit list of handled `keys`.
-The policy filters every candidate, including longer sequences and retries
-after an invalid prefix. An unlisted command or Lua function binding cannot
-pass through merely by sharing an allowed prefix. A dead prefix returns its
-last key to the panel's movement/actions. Keymap changes apply to open panels,
-including sequences already pending. Prompt input uses the line editor.
+An explicit `pass = "preview yank"` restricts other normal commands by their
+complete first word. Common utility commands remain available: `help`,
+`console`, `messages`, `prompt`, `focus`, `split`, `close`, `only`, `resize`,
+`preview`, `yank`, `source` and `config`. The restriction filters every candidate,
+including longer sequences and retries after an invalid prefix. Unlisted
+commands and functions cannot pass through a shared prefix. Without `pass`,
+normal bindings have no such restriction. A dead prefix retries its last key
+in all scopes. Focus and input-mode changes clear the pending sequence;
+keymap changes apply immediately. Prompts, pickers and text selection keep
+their own keys. For lists without a named screen, `keys` explicitly claims
+single keys; otherwise the keys of `actions` are claimed automatically.
 
     scrnman.create("todo", {
       actions = { { "mark", "t", "tag the book todo" } },     -- name, keys, what it does
@@ -601,10 +608,12 @@ content. Keys cannot contain zero bytes. `p:rows(rows)` preserves the selected
 key and its viewport offset. If that key disappears, selection falls back to
 the nearest remaining numeric position.
 
-`p:update { rows=rows, title=title, detail=band }` sends a single UI operation.
+`p:update { rows=rows, title=title, detail=band, cursor=key }` sends a single UI operation.
 It preserves the selection the UI has when the message arrives, including
 navigation performed while delivery was pending. It reports `<Update>` through
-`p:wait()` after application. `detail` optionally attaches an evidence panel.
+`p:wait()` after application. `detail` optionally attaches an evidence panel. `cursor` optionally selects a
+logical row key in that same operation, so the update notification and initial
+evidence read refer to the requested row. A missing key preserves selection.
 
 `p:wait()` returns `action, row, value, displayed`, where `displayed` contains
 `key` and `revision` captured on the UI thread. Existing callers may continue

@@ -751,11 +751,17 @@ static int focused_places(struct tui *t, int out[3]) {
     out[n++] = KC_SELECT;
   } else if (cls == &view_console) {
     out[n++] = KC_CONSOLE;
+  } else if (cls == &view_pager) {
+    out[n++] = KC_PAGER;
   } else if (cls == &view_panel) {
     struct panel *p = t->focus->state;
     if (panel_place(p) >= 0) out[n++] = panel_place(p);
     if (panel_form(p)) out[n++] = KC_FORM;
     out[n++] = KC_PANEL;
+  }
+  struct panel *owner = panel_view_owner(t);
+  if (owner && panel_place(owner) >= 0 && (n == 0 || out[0] != panel_place(owner))) {
+    if (n < 3) { for (int i = n; i > 0; i--) out[i] = out[i - 1]; out[0] = panel_place(owner); n++; }
   }
   return n;
 }

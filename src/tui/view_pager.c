@@ -1,7 +1,7 @@
 /* The pager: a text over the windows (?, :help, :messages, :tasks), a
  * floating window drawn as a box of its own (wm_float, FLOAT_BARE). Its
- * keys are the place "pager"; any other key closes it. While it is up every
- * key is its own, and the mouse only selects (modal).
+ * keys are the place "pager"; common utility bindings also work, and an
+ * unmatched key closes it. The mouse only selects (modal).
  *
  * The text is a struct rich (rich.c): its headings open sections, the
  * lines under one up to the next heading, which open and close; its spans
@@ -45,7 +45,6 @@ struct pager {
   int *sec_head;    /* each section's heading line */
   int w, body;      /* as last drawn: the text's width, the rows for it */
   int at_top;       /* the cursor's line goes to the top when next drawn */
-  uint32_t pending; /* the first key of a two-key action */
   char *search;     /* folded; NULL for none */
   int search_from;
   struct page back[HISTORY_MAX], fwd[HISTORY_MAX];
@@ -495,11 +494,10 @@ static void fold_all(struct pager *pg, int folded) {
     if (has_body(pg, s)) set_fold(pg, s, folded);
 }
 
-static int key(struct tui *t, void *state, uint32_t k, const struct ncinput *ni) {
+void pager_action(struct tui *t, void *state, int a) {
   struct pager *pg = state;
   int sec = pg->n ? pg->ln[pg->p.cur].sec : -1;
   int body = pg->body > 1 ? pg->body : 10;
-  int a = ctx_feed(KC_PAGER, &pg->pending, k);
   switch (a) {
     case CTX_PENDING: break;
     case GA_DOWN: pg->p.cur = step(pg, pg->p.cur, 1); break;
@@ -534,12 +532,10 @@ static int key(struct tui *t, void *state, uint32_t k, const struct ncinput *ni)
     case GA_FORWARD: go(t, pg, 1); break;
     default: wm_undock(t, pg); /* frees it */
   }
-  (void)ni;
   tui_dirty(t);
-  return 1;
 }
 
-const struct view_class view_pager = {"pager", NULL, destroy, draw, NULL, key, 1};
+const struct view_class view_pager = {"pager", NULL, destroy, draw, NULL, NULL, 1};
 
 void tui_pager_rich(struct tui *t, const char *title, struct rich *text, int open, const char *where) {
   struct pager *pg = open_pager(t);

@@ -72,17 +72,26 @@ edit form, the browse column ...) have their own keys, listed below.
 
 ## Panels
 
-Panel movement, form editing and screen actions take precedence over global
-bindings. Help, the console, messages, the command prompt and window controls
-remain available through their global bindings unless the panel owns the key.
-Review also permits preview and yank commands. Screen actions take precedence
-when a key is shared; rebind a global utility to another key to reach it.
+Panel movement, form editing and screen actions take precedence over normal
+application bindings. Other normal bindings, including Lua functions, are
+available throughout a view. A review’s information and preview panes inherit
+its actions; movement stays with the focused pane, and `q` closes the review.
+Commands and function bindings receive the book selected in the owning panel.
+A key bound specifically for the focused preview takes precedence over an
+inherited screen action.
 
-Panels check the complete command for every candidate in a multi-key sequence.
-Sharing a prefix with an allowed command does not allow other commands or Lua
-function bindings through. A failed prefix gives its last key back to panel
-movement or actions. Rebinding takes effect while the panel remains open.
-Keys typed into a prompt are handled by the line editor.
+Sequences share a pending prefix across these scopes: panel `gg` does not block
+application `gp` or `gr`. An exact local action wins over a longer application
+binding. A failed prefix retries its last key in every scope. Changing focus
+or entering a prompt clears the prefix, and rebinding takes effect immediately.
+Prompts, pickers and preview text selection keep their own editing keys.
+
+Custom panels may explicitly restrict normal bindings with `pass`. Every
+complete candidate is checked, so sharing a permitted prefix does not admit
+unlisted commands or functions. Help, console, messages, prompts, window
+controls, preview, yank, source and configuration commands remain available
+unless a local action claims the key. Pager overlays similarly allow those
+utility bindings while retaining their own navigation and close keys.
 
 | Key | |
 |---|---|

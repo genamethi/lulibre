@@ -73,7 +73,7 @@ function uiman.again(name, o)
 end
 
 -- the options uiman.panel takes as they are
-local passed = { "title", "help", "columns", "follow", "preview", "height", "side", "focus", "dialog", "pass", "screen", "form", "view" }
+local passed = { "title", "help", "columns", "follow", "preview", "height", "side", "focus", "dialog", "pass", "screen", "form", "view", "keys" }
 
 -- items: a list, an iter, or a function giving either, read again each time
 function own.read(items)
@@ -117,9 +117,9 @@ end
 -- move/update; return true to republish changes such as acknowledged arrivals
 -- Evidence reads run separately; changed displayed content invalidates queued
 -- actions. Selection and viewport are preserved on the UI thread at delivery.
--- Global utility bindings remain available unless claimed by the panel.
--- `pass` names additional permitted commands; shared prefixes do not admit
--- unlisted bindings. Open panels observe keymap changes without reopening.
+-- Normal application bindings remain available unless claimed by the panel.
+-- Explicit `pass` restricts commands beyond common utilities; shared prefixes
+-- do not admit unlisted commands or functions. Open panels observe keymap changes without reopening.
 function M.list(o)
   local items, bykey, versions = {}, {}, {}
   local sequence = 0
@@ -171,6 +171,10 @@ function M.list(o)
   end
   local spec = { rows = initial }
   for _, k in ipairs(passed) do spec[k] = o[k] end
+  if not o.screen and not spec.keys then
+    spec.keys = {}
+    for key in pairs(o.actions or {}) do spec.keys[#spec.keys + 1] = key end
+  end
   local title = spec.title
   if type(title) == "function" then spec.title = title() end
   if not spec.columns then
@@ -212,9 +216,9 @@ function M.list(o)
     end)
   end
   local function publish(display)
-    p:update { rows = display, title = type(title) == "function" and title() or title, detail = band }
     local key = o.cursor and o.cursor()
-    if key and bykey[key] then p:cursor(bykey[key].row); p:send("<Move>") end
+    p:update { rows = display, title = type(title) == "function" and title() or title, detail = band,
+      cursor = key and bykey[key] and key or nil }
   end
   for k, v in pairs(o.refresh or {}) do
     local kind, fn = k, v

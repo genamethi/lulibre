@@ -44,7 +44,7 @@
  *     p:rows(new_rows)
  *   end
  *
- *   p:update{rows=rows, title=title, detail=band} applies rows and title in
+ *   p:update{rows=rows, title=title, detail=band, cursor=key} applies rows and title in
  *     one UI turn, preserving the UI's selected key and viewport offset.
  *     wait() reports <Update> after delivery. Rows may carry a unique string
  *     key and integer revision; id remains the book followed by the preview.
@@ -67,17 +67,12 @@
  *                          script that is not the panel's own tells it that
  *                          something it shows has changed
  *
- * j k gg G and paging move within the panel; q and Esc close it; Tab, ':'
- * and <C-w> keep their usual meaning. Every other key is returned by wait()
- * in the notation key maps use ("a", "<CR>", "<Space>", "<C-x>"), unless
- * the panel was given a named `screen` (or `keys`) and `pass`: a key it does not own that
- * resolves to a global binding to one of the `pass` commands runs that binding,
- * so the preview can be paged or shown as an image from inside the panel.
- * Every candidate in a sequence is checked; sharing an allowed prefix does
- * not permit another command or a function binding. Help, console, messages,
- * command prompts and window controls remain available unless the panel owns
- * their key. Screen/form bindings and panel search take precedence. A dead
- * global prefix retries its last key in the panel. Rebinding is live.
+ * Panel navigation and explicit screen/form actions take precedence over
+ * normal bindings. Other normal commands and functions remain available;
+ * explicit pass restricts them by command word, beyond common utilities.
+ * Matching uses complete sequences across scopes, so shared first keys do
+ * not reserve an entire prefix. A dead prefix retries its final key in all
+ * scopes, and focus or input-mode changes clear the pending sequence.
  * A column is a title, or {title, width}: width in columns, or 0 or less
  * for a share of what is left. Row styles: dim accent ok warn error, and
  * head and note, whose first cell is shown across the whole width. */
@@ -587,6 +582,15 @@ static int m_update_ui(lua_State *L) {
     struct panel_position position = panel_position(p);
     set_rows(L, p, -1);
     panel_restore(p, &position);
+    lua_getfield(L, 2, "cursor");
+    const char *wanted = lua_isnil(L, -1) ? NULL : luaL_checkstring(L, -1);
+    if (wanted) {
+      for (lua_Integer i = 1; i <= (lua_Integer)lua_rawlen(L, -2); i++) {
+        const char *key = panel_row_key(p, (int)i - 1, NULL);
+        if (key && !strcmp(key, wanted)) { panel_set_cursor(p, (int)i - 1); break; }
+      }
+    }
+    lua_pop(L, 1);
   }
   lua_pop(L, 1);
   lua_getfield(L, 2, "title");

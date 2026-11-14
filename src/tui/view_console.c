@@ -21,7 +21,6 @@ struct cstate {
   int level;       /* show entries up to this level */
   int back;        /* lines scrolled up from the newest; 0 follows */
   int page, lines; /* as last drawn */
-  uint32_t pending; /* the first key of a two-key binding such as gg */
 };
 
 struct cline {
@@ -123,16 +122,11 @@ static void draw(struct tui *t, void *state, struct rect r, int focused) {
   free(g.v);
 }
 
-static int key(struct tui *t, void *state, uint32_t k, const struct ncinput *ni) {
-  return console_key(t, state, k);
-}
+const struct view_class view_console = {"console", create, destroy, draw, NULL, NULL, 0};
 
-const struct view_class view_console = {"console", create, destroy, draw, NULL, key, 0};
-
-int console_key(struct tui *t, void *state, uint32_t key) {
+void console_action(struct tui *t, void *state, int action) {
   struct cstate *cs = state;
-  switch (ctx_feed(KC_CONSOLE, &cs->pending, key)) {
-    case CTX_PENDING: return 1;
+  switch (action) {
     case CA_UP: cs->back++; break;
     case CA_DOWN: cs->back--; break;
     case CA_HALF_UP: cs->back += cs->page / 2 + 1; break;
@@ -147,12 +141,11 @@ int console_key(struct tui *t, void *state, uint32_t key) {
     case CA_CLOSE:
       wm_close(t); /* frees cs */
       tui_dirty(t);
-      return 1;
-    default: return 0; /* Tab, ':' and the rest keep their meaning */
+      return;
+    default: return;
   }
   if (cs->back < 0) cs->back = 0;
   tui_dirty(t);
-  return 1;
 }
 
 void console_wheel(void *state, int delta) {

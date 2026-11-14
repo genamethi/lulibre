@@ -797,6 +797,34 @@ static int l_goto_ui(lua_State *L) {
 }
 ASK(l_goto, "jump")
 
+static int l_preview_ui(lua_State *L) {
+  struct tui *t = lapi_app(L)->tui;
+  if (!t) { lua_pushnil(L); lua_pushliteral(L, "The interface is not running."); return 2; }
+  if (lua_gettop(L) == 0) {
+    sqlite3_int64 book; int page, indexed;
+    if (!preview_position(t, &book, &page, &indexed)) { lua_pushnil(L); return 1; }
+    lua_createtable(L, 0, 3);
+    lua_pushinteger(L, book); lua_setfield(L, -2, "book");
+    lua_pushinteger(L, page); lua_setfield(L, -2, "page");
+    lua_pushinteger(L, indexed); lua_setfield(L, -2, "indexed");
+    return 1;
+  }
+  sqlite3_int64 book = luaL_checkinteger(L, 1);
+  luaL_checktype(L, 2, LUA_TTABLE);
+  lua_getfield(L, 2, "file"); sqlite3_int64 file = luaL_checkinteger(L, -1);
+  lua_getfield(L, 2, "stamp"); long long stamp = luaL_checkinteger(L, -1);
+  lua_getfield(L, 2, "page"); int page = (int)luaL_checkinteger(L, -1);
+  lua_getfield(L, 2, "text"); const char *needle = luaL_optstring(L, -1, "");
+  lua_getfield(L, 2, "y"); double y = luaL_optnumber(L, -1, -1);
+  const char *error = NULL;
+  if (!preview_locate(t, book, file, stamp, page, needle, y, &error)) {
+    lua_pushnil(L); lua_pushstring(L, error); return 2;
+  }
+  lua_pushboolean(L, 1); return 1;
+}
+ASK(l_preview, "preview")
+
+
 
 /* ---- scripts ---- */
 
@@ -864,7 +892,9 @@ void lapi_spawn_ref(struct app *app, int ref, const char *name, const char *arg)
   r->arg = xstrdup(arg ? arg : "");
   struct tui *t = app->tui;
   if (t) {
-    r->book = rows_current(t);
+    struct panel *owner = panel_view_owner(t);
+    sqlite3_int64 book = 0;
+    r->book = owner && panel_points_at(owner, &book) ? book : t->peek ? t->peek : rows_current(t);
     sqlite3_int64 *ids = rows_selection(t, &r->nselection);
     r->selection = xcalloc((size_t)r->nselection + 1, sizeof *r->selection);
     for (int i = 0; i < r->nselection; i++) r->selection[i] = ids[i];
@@ -1279,7 +1309,7 @@ void l_ui_open(lua_State *L) {
     {"mark", l_mark},     {"filter", l_filter},   {"pick", l_pick},
     {"input", l_input},   {"progress", l_progress},
     {"status", l_status}, {"edit_file", l_edit_file}, {"in_terminal", l_in_terminal},
-    {"jump", l_goto},     {"clipboard", l_clipboard}, {"log", l_log},
+    {"jump", l_goto}, {"preview", l_preview},     {"clipboard", l_clipboard}, {"log", l_log},
     {"key", l_key},       {"maps", l_maps},       {"pager", l_pager},
     {NULL, NULL},
   };

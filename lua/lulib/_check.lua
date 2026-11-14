@@ -30,9 +30,11 @@ function M.settings()
   return { k = k, base = base, authors = authors, pages = pages, same = same }
 end
 
--- what of a value is looked for on the pages: authors by their last names,
--- a date by its year, the rest by its words
-local function looked_for(field, value)
+--- The text to look for in page evidence: author surnames, a date's year, or the value.
+-- @tparam string field
+-- @tparam string value
+-- @treturn string significant search text
+function M.looked_for(field, value)
   if field == "authors" then
     local names = {}
     for person in (value .. "&"):gmatch("%s*(.-)%s*&") do
@@ -57,7 +59,7 @@ function M.count(field, value, kept, text)
   if not c then
     local t = text.get()
     if not t then return nil end
-    local found, words = mesr.found(looked_for(field, value), t.text, M.minor)
+    local found, words = mesr.found(M.looked_for(field, value), t.text, M.minor)
     c = { found, words }
     kept:put("check", key, c)
   end

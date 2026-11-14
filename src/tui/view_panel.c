@@ -36,7 +36,6 @@ struct panel {
   sqlite3_int64 pv_id;
   char *pv_note;
   int dialog; /* Esc closes it, as q does (panel_set_dialog) */
-  uint32_t pending; /* the first key of a two-key binding such as gg */
   float size; /* its share of the screen, and the edge it is docked on */
   char side;
   int hidden; /* taken off the screen for a while (panel_hide), not closed */
@@ -48,12 +47,10 @@ struct panel {
   char *search;    /* what / looks for in the rows, folded; NULL for nothing */
   int search_from; /* the row the cursor was on when / was pressed */
   int place;          /* its screen's place (ctxkeys.c), whose actions its keys mean; -1 for none */
-  uint32_t ppending;  /* the first key of a two-key action of that place */
   /* a form (panel_set_form): a row is a field */
   int form;
   char **names, **change; /* each field's name; its change in a staged form, NULL for none */
   int nfields, editing;   /* the row being typed, or -1 */
-  uint32_t fpending;
   int of_screen; /* a view of that screen's place beside its main panel, or -1 */
 };
 
@@ -149,6 +146,7 @@ static void close_views(struct app *app, void *arg) {
 /* The panel is closed for good: say so, and drop the window's reference. */
 static void gone(struct panel *p) {
   p->open = 0;
+  if (p->t->key_scope == p) { p->t->key_scope = NULL; p->t->km->npending = 0; }
   if (p->place >= 0) queue_post(LOOP_UI, close_views, (void *)(intptr_t)p->place);
   if (p->editing >= 0 && p->t->input_cb == form_typed && p->t->input_ud == p) tui_input_cancel(p->t);
   if (p->t->screen_tab == p) {
@@ -234,30 +232,46 @@ void panel_set_own(struct panel *p, int n, const uint32_t *keys) {
   p->nown = n > 0 ? n : 0;
 }
 
-static int claims_key(const struct panel *p, uint32_t key) {
-  if (p->pending || ctx_bound(KC_PANEL, key)) return 1;
-  if (p->place >= 0 && (p->ppending || ctx_bound(p->place, key))) return 1;
-  if (p->form && (p->fpending || ctx_bound(KC_FORM, key))) return 1;
-  for (int i = 0; i < p->nown; i++)
-    if (p->own[i] == key || (p->own[i] == KEY_LEADER && p->t->km->leader == key)) return 1;
-  if (key == '/' || ((key == 'n' || key == 'N') && p->search)) return 1;
-  return 0;
-}
-
 /* Use the same policy for initial dispatch and every pending candidate.
  * Explicit panel/form/screen bindings take precedence over utility commands. */
 int panel_allows_binding(const struct binding *b, const void *panel) {
   const struct panel *p = panel;
   if (!p->open || b->nkeys < 1) return 0;
-  uint32_t first = b->keys[0] == KEY_LEADER ? p->t->km->leader : b->keys[0];
-  if (claims_key(p, first)) return 0;
-  if (keymap_command_in(b, "help console messages prompt focus split close only resize")) return 1;
-  if (p->t->screen_tab == p && keymap_command_in(b, "source")) return 1;
-  return (p->nown || p->place >= 0) && keymap_command_in(b, p->pass);
+  if (keymap_command_in(b, "help console messages prompt focus split close only resize preview yank source config")) return 1;
+  return !p->pass || keymap_command_in(b, p->pass);
 }
 
-int panel_passes(const struct panel *p, uint32_t key) {
-  return keymap_starts_if(p->t->km, MODE_NORMAL, key, panel_allows_binding, p);
+/* State pointers are found in the live tree before use, never kept as nodes
+ * across a window close. Auxiliary panes inherit their owning screen. */
+struct panel *panel_view_owner(struct tui *t) {
+  struct node *node = t->focus;
+  if (node && node->cls == &view_preview) node = t->last_panel ? wm_leaf_of(t, t->last_panel) : NULL;
+  if (!node || node->cls != &view_panel) return NULL;
+  struct panel *p = node->state;
+  if (p->place >= 0 || p->of_screen < 0) return p;
+  struct node *all[32];
+  int count = wm_leaves(t, all, 32);
+  for (int i = count - 1; i >= 0; i--) {
+    struct panel *owner = all[i]->cls == &view_panel ? all[i]->state : NULL;
+    if (owner && owner->open && !owner->hidden && owner->place == p->of_screen) return owner;
+  }
+  return p;
+}
+
+int panel_match(struct panel *p, const uint32_t *keys, int n, int *place, int *longer) {
+  int contexts[] = { KC_PANEL, p->form ? KC_FORM : -1, p->place };
+  *longer = 0;
+  for (int i = 0; i < 3; i++) {
+    int more = 0;
+    int action = ctx_match(contexts[i], keys, n, p->t->km->leader, contexts[i] == KC_FORM && p->form != FORM_STAGED ? FA_EDIT : 0, &more);
+    *longer |= more;
+    if (action) { *place = contexts[i]; return action; }
+  }
+  if (n == 1) for (int i = 0; i < p->nown; i++) {
+    uint32_t wanted = p->own[i] == KEY_LEADER ? p->t->km->leader : p->own[i];
+    if (wanted == keys[0]) { *place = -1; return 1; }
+  }
+  return 0;
 }
 
 int panel_place(const struct panel *p) {
@@ -266,7 +280,6 @@ int panel_place(const struct panel *p) {
 
 void panel_set_place(struct panel *p, int place) {
   p->place = place;
-  p->ppending = 0;
   tui_dirty(p->t);
 }
 
@@ -580,7 +593,7 @@ static void search_done(struct tui *t, const char *text, void *ud) {
   panel_unref(p);
 }
 
-static int search_key(struct tui *t, struct panel *p, uint32_t key) {
+int panel_search_key(struct tui *t, struct panel *p, uint32_t key) {
   if (owns(p, key)) return 0;
   if (key == '/') {
     p->refs++; /* until the line is done with it */
@@ -705,60 +718,24 @@ static int form_offers(int action, const void *ud) {
   return ((const struct panel *)ud)->form == FORM_STAGED || action == FA_EDIT;
 }
 
-int panel_key(struct tui *t, struct panel *p, uint32_t key) {
-  int before = p->cur;
-  int action = ctx_feed(KC_PANEL, &p->pending, key);
-  if (action == CTX_PENDING) return 1; /* the first key of a pair such as gg */
-  if (motion(p, action)) {
-    moved(p, before);
-    return 1;
+void panel_dispatch(struct panel *p, int place, int action, const uint32_t *keys, int n) {
+  struct tui *t = p->t;
+  if (place == KC_PANEL) {
+    int before = p->cur;
+    if (motion(p, action)) { moved(p, before); return; }
+    if (action == PA_CLOSE || (action == PA_BACK && p->dialog)) {
+      struct panel *owner = p->of_screen >= 0 ? panel_view_owner(t) : p;
+      panel_close(owner ? owner : p);
+    } else if (action == PA_BACK) wm_focus_back(t);
+  } else if (place == KC_FORM) form_action(t, p, action);
+  else if (place >= 0) {
+    if (p->event) p->event(p, ctx_action_name(place, action), p->nrows ? p->cur : -1, NULL, p->event_ud);
+  } else if (p->event) {
+    sbuf text = SBUF_INIT;
+    key_format(&text, keys, n);
+    p->event(p, text.s, p->nrows ? p->cur : -1, NULL, p->event_ud);
+    sb_free(&text);
   }
-  if (action == PA_CLOSE || (action == PA_BACK && p->dialog)) {
-    panel_close(p);
-    return 1;
-  }
-  if (action == PA_BACK) {
-    wm_focus_back(t);
-    return 1;
-  }
-  if (p->form) {
-    int a = ctx_feed(KC_FORM, &p->fpending, key);
-    if (a == CTX_PENDING) return 1;
-    if (a > 0 && form_action(t, p, a)) return 1;
-  }
-  /* a screen's own action, by its name: rebound with keymap.set(screen, ...) */
-  if (p->place >= 0) {
-    int a = ctx_feed(p->place, &p->ppending, key);
-    if (a == CTX_PENDING) return 1;
-    if (a > 0) {
-      if (p->event) p->event(p, ctx_action_name(p->place, a), p->nrows ? p->cur : -1, NULL, p->event_ud);
-      return 1;
-    }
-  }
-  if (search_key(t, p, key)) return 1;
-  switch (key) {
-    /* these stay global, so the list and preview remain reachable */
-    case NCKEY_TAB:
-    case NCKEY_TAB | KEY_SHIFT:
-    case ':':
-    case KEY_CTRL | 'w':
-      return 0;
-  }
-  /* so do Alt with anything (resizing) and the leader key, unless the script
-   * has claimed the key */
-  if ((key & KEY_ALT) || (t->km->leader && key == t->km->leader)) {
-    int own = 0;
-    for (int i = 0; i < p->nown; i++) own = own || p->own[i] == key;
-    if (!own) return 0;
-  }
-  if (p->place >= 0) return 1; /* a screen's panel hears its actions, not its keys */
-  if (p->event) {
-    sbuf k = SBUF_INIT;
-    key_format(&k, &key, 1);
-    p->event(p, k.s, p->nrows ? p->cur : -1, NULL, p->event_ud);
-    sb_free(&k);
-  }
-  return 1;
 }
 
 static int style_color(int style) {
@@ -900,10 +877,4 @@ static void draw(struct tui *t, void *state, struct rect r, int focused) {
   }
 }
 
-/* a focused panel takes a key first, unless it is one it lets through to
- * a global binding */
-static int key(struct tui *t, void *state, uint32_t k, const struct ncinput *ni) {
-  return !panel_passes(state, k) && panel_key(t, state, k);
-}
-
-const struct view_class view_panel = {"panel", NULL, destroy, draw, NULL, key, 0};
+const struct view_class view_panel = {"panel", NULL, destroy, draw, NULL, NULL, 0};

@@ -188,6 +188,90 @@ static void on_mouse(struct tui *t, const struct ncinput *ni) {
   tui_dirty(t);
 }
 
+/* Normal views share one pending sequence. Local controls and screen actions
+ * are matched as complete sequences, rather than reserving their first key. */
+static int pager_binding(const struct binding *b, const void *unused) {
+  return keymap_command_in(b, "help console messages prompt focus split close only resize preview yank source config");
+}
+
+static void run_binding(struct tui *t, const struct binding *b) {
+  if (b->lua_ref) {
+    sbuf key = SBUF_INIT;
+    key_format(&key, b->keys, b->nkeys);
+    lapi_spawn_ref(t->app, b->lua_ref, key.s, "");
+    sb_free(&key);
+  } else if (b->command) {
+    char *copy = xstrdup(b->command);
+    tui_exec(t, copy);
+    free(copy);
+  }
+}
+
+static void normal_key(struct tui *t, uint32_t key) {
+  struct node *top = wm_top(t);
+  struct node *focus = top && top->cls == &view_pager ? top : t->focus;
+  if (!focus) return;
+  if (t->key_scope != focus->state) t->km->npending = 0;
+  t->key_scope = focus->state;
+  struct panel *focused = focus->cls == &view_panel ? focus->state : NULL;
+  struct panel *owner = focus->cls == &view_pager ? NULL : panel_view_owner(t);
+  unsigned view = focus->cls == &view_list ? MODE_LIST : focus->cls == &view_preview ? MODE_PREVIEW : 0;
+  keymap_allow_fn allow = focus->cls == &view_pager ? pager_binding : owner ? panel_allows_binding : NULL;
+  const void *policy = owner;
+  for (int attempt = 0; attempt < 2; attempt++) {
+    if (t->km->npending == KEYSEQ_MAX) t->km->npending = 0;
+    t->km->pending[t->km->npending++] = key;
+    const uint32_t *keys = t->km->pending;
+    int n = t->km->npending, action = 0, place = -1, longer = 0, more = 0;
+    if (focused) action = panel_match(focused, keys, n, &place, &longer);
+    else if (focus->cls == &view_console) action = ctx_match(KC_CONSOLE, keys, n, t->km->leader, 0, &longer);
+    else if (focus->cls == &view_pager) action = ctx_match(KC_PAGER, keys, n, t->km->leader, 0, &longer);
+    if (action) {
+      if (longer) break;
+      t->km->npending = 0;
+      if (focused) panel_dispatch(focused, place, action, keys, n);
+      else if (focus->cls == &view_console) console_action(t, focus->state, action);
+      else pager_action(t, focus->state, action);
+      tui_dirty(t);
+      return;
+    }
+    const struct binding *specific = view ? keymap_match(t->km, view, keys, n, NULL, NULL, &more) : NULL;
+    if (specific && !longer && !more) {
+      t->km->npending = 0; run_binding(t, specific); tui_dirty(t); return;
+    }
+    longer |= more;
+    if (owner && owner != focused) {
+      action = panel_match(owner, keys, n, &place, &more);
+      /* Navigation belongs to the focused pane; closing belongs to the view. */
+      if (place == KC_PANEL && action != PA_CLOSE) action = 0;
+      if (action && !longer && !more) {
+        t->km->npending = 0;
+        panel_dispatch(owner, place, action, keys, n); tui_dirty(t); return;
+      }
+      longer |= more;
+    }
+    if (focused && n == 1 && !longer && panel_search_key(t, focused, key)) {
+      t->km->npending = 0; return;
+    }
+    int global_longer = 0;
+    const struct binding *b = keymap_match(t->km, MODE_NORMAL | view, keys, n, allow, policy, &global_longer);
+    if (b && !longer && !global_longer) {
+      t->km->npending = 0; run_binding(t, b); tui_dirty(t); return;
+    }
+    if (longer || global_longer) break;
+    t->km->npending = 0;
+    if (n > 1) continue; /* a dead prefix gives its final key back to all scopes */
+    if (focus->cls == &view_pager) pager_action(t, focus->state, 0);
+    else if (focused && panel_place(focused) < 0) panel_dispatch(focused, -1, 0, &key, 1);
+    else if (key == NCKEY_ESC) {
+      if (t->rows.search) rows_search(t, NULL);
+      free(t->msg); t->msg = NULL;
+    }
+    break;
+  }
+  tui_dirty(t);
+}
+
 static void on_key(struct tui *t, const struct ncinput *ni) {
   /* the mouse first: the end of a drag is a release */
   if (ni->id >= NCKEY_MOTION && ni->id <= NCKEY_BUTTON11) {
@@ -216,18 +300,24 @@ static void on_key(struct tui *t, const struct ncinput *ni) {
    * pager, the picker, which gives up any line first); the focused window's
    * own keys; then the global ones. */
   if (t->mode == MODE_PROMPT) {
+    t->km->npending = 0;
     prompt_key(t, key, ni);
     return;
   }
   struct node *top = wm_top(t);
-  if (top && top->cls->modal) {
+  if (top && top->cls->modal && top->cls != &view_pager) {
+    t->km->npending = 0;
     top->cls->key(t, top->state, key, ni);
     return;
   }
   if (key == (KEY_CTRL | 'c')) key = NCKEY_ESC;
-  if (t->mode == MODE_NORMAL && t->km->npending == 0 && t->focus->cls->key &&
-      t->focus->cls->key(t, t->focus->state, key, ni))
+  if (t->mode == MODE_NORMAL) {
+    if (preview_selecting(t)) {
+      t->km->npending = 0;
+      preview_select_key(t, key);
+    } else normal_key(t, key);
     return;
+  }
   if (key == NCKEY_ESC && t->km->npending == 0) {
     if (t->mode == MODE_VISUAL) tui_exec(t, "visual");
     else if (t->rows.search) rows_search(t, NULL);
@@ -241,27 +331,8 @@ static void on_key(struct tui *t, const struct ncinput *ni) {
     tui_dirty(t);
     return;
   }
-  unsigned view = t->mode != MODE_NORMAL ? 0 : t->focus->cls == &view_list ? MODE_LIST : t->focus->cls == &view_preview ? MODE_PREVIEW : 0;
-  const void *panel = t->mode == MODE_NORMAL && t->focus->cls == &view_panel ? t->focus->state : NULL;
-  int pending = t->km->npending;
-  const struct binding *b = panel ? keymap_feed_if(t->km, t->mode | view, key, panel_allows_binding, panel)
-                                  : keymap_feed(t->km, t->mode | view, key);
-  /* A dead global prefix must not steal a panel's movement or action key.
-   * No binding ran and no keymap prefix remains, so retry in the panel. */
-  if (!b && !t->km->npending && pending && panel && t->focus->cls->key(t, t->focus->state, key, ni)) {
-    tui_dirty(t);
-    return;
-  }
-  if (b && b->lua_ref) { /* a Lua function: a task, named after its keys */
-    sbuf k = SBUF_INIT;
-    key_format(&k, b->keys, b->nkeys);
-    lapi_spawn_ref(t->app, b->lua_ref, k.s, "");
-    sb_free(&k);
-  } else if (b && b->command) {
-    char *copy = xstrdup(b->command); /* the command may rebind keys */
-    tui_exec(t, copy);
-    free(copy);
-  }
+  const struct binding *b = keymap_feed(t->km, t->mode, key);
+  if (b) run_binding(t, b);
   tui_dirty(t); /* pending keys are shown */
 }
 

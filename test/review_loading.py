@@ -186,6 +186,41 @@ assert(generation.enrich(d,{201}))
 assert(not generation.source(d,201),"an explicitly requested lookup was blocked by a stopped operation")
 generation.cancel(d)
 net.enrich_many,propose.propose=enrich_many,proposing
+-- Expanded live identifiers and new identifier proposals share canonical rows.
+local identifiers=wit.new("identifiers")
+wit.set(2,{{field="identifier:isbn",value="9780000000002",source="fixture"}},identifiers)
+rows=open(identifiers,"all")
+local doi,isbn=field(rows,2,"identifier:doi"),field(rows,2,"identifier:isbn")
+assert(doi and doi.plain);assert(isbn and not isbn.plain)
+eq(review.cells(doi,wit.now(2,doi.field))[2],"id:doi")
+eq(review.cells(isbn,wit.now(2,isbn.field))[2],"id:isbn")
+eq(wit.now(2,doi.field),"10.1000/xyz")
+assert(not field(rows,2,"identifiers"))
+-- Page passages use indexed text, source spans and the indexing timestamp.
+local index=sql.open(setman.get("path.indexdb"),sqlite.OPEN_READWRITE)
+sql.run(index,"INSERT OR IGNORE INTO files(book,format,path,outcome,npages,indexed_at) VALUES(2,'TXT','fixture.txt',1,3,701)")
+sql.run(index,"UPDATE files SET outcome=1,npages=3,indexed_at=701 WHERE book=2 AND format='TXT'")
+local file=sql.run(index,"SELECT id FROM files WHERE book=2 AND format='TXT'")[1].id
+sql.run(index,"DELETE FROM lines WHERE file=?",file)
+for page,value in ipairs{"Unrelated introduction", "Needle Evidence Phrase by Paul Erdős, 1996", "Needle Evidence Phrase repeated"} do
+  sql.run(index,"INSERT INTO lines(file,page,n,text,size,flags,x0,y0,x1,y1) VALUES(?,?,0,?,12,0,0,10,400,30)",file,page,value)
+end
+local evidence=require "lulib._evidence"
+local result=evidence.find(2,"title","Needle Evidence Phrase")
+eq(result.found,3);eq(result.words,3);eq(result.location.page,2);eq(result.location.stamp,701)
+local text <close> = require("txt").load(file)
+local at=text.text:find("Needle Evidence Phrase repeated",1,true)
+result=evidence.find(2,"title","Needle Evidence Phrase",{file=file,start=at,stop=at+20})
+eq(result.location.page,3)
+eq(evidence.find(2,"authors","Paul Erdős").location.page,2)
+eq(evidence.find(2,"pubdate","1996-05-01").location.page,2)
+assert(not evidence.find(2,"title","").location)
+assert(not evidence.find(2,"title","Missing words").location)
+assert(not evidence.find(2,"title","Needle",{file=-987}).location)
+-- Changing text and its index timestamp invalidates the detached passage cache.
+sql.run(index,"UPDATE lines SET text='No matching value remains' WHERE file=?",file)
+sql.run(index,"UPDATE files SET indexed_at=702 WHERE id=?",file)
+assert(not evidence.find(2,"title","Needle Evidence Phrase").location)
 print("review loading passed")
 '''
 
