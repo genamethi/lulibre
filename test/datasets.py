@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 BIN = str(Path(sys.argv.pop(1)).resolve())
@@ -113,6 +114,124 @@ end
         result = self.run_cli("add", str(self.root / "missing.json"))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing.json", result.stdout + result.stderr)
+
+    def test_replacement_failures_preserve_existing_files_and_links(self):
+        old = self.root / 'old/arxiv.json'
+        source = self.root / 'replacement/arxiv.json'
+        old.parent.mkdir()
+        source.parent.mkdir()
+        old.write_text('previous source\n')
+        source.write_text('new source\n')
+        self.cache.parent.mkdir(parents=True)
+        target = self.cache.parent / 'arxiv.json'
+        for kind in ('file', 'link'):
+            for operation in ('fs_mkdtemp', 'fs_symlink', 'fs_rename'):
+                with self.subTest(kind=kind, operation=operation):
+                    if target.exists() or target.is_symlink(): target.unlink()
+                    if kind == 'link': target.symlink_to(old)
+                    else: target.write_text('previous dataset\n')
+                    (self.config / 'init.lua').write_text(
+                        'utils.exec=function() error("external processes forbidden") end\n'
+                        'require("curl").req=function() error("network forbidden") end\n'
+                        'require("luv").' + operation + '=function() return nil,"fixture adoption failure" end\n')
+                    r = self.run_cli('add', str(source), mock=True)
+                    self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                    self.assertIn('fixture adoption failure', r.stdout + r.stderr)
+                    if kind == 'link':
+                        self.assertTrue(target.is_symlink())
+                        self.assertEqual(target.resolve(), old)
+                    else:
+                        self.assertFalse(target.is_symlink())
+                        self.assertEqual(target.read_text(), 'previous dataset\n')
+                    self.assertEqual(old.read_text(), 'previous source\n')
+                    self.assertEqual(source.read_text(), 'new source\n')
+                    self.assertEqual(list(self.cache.parent.glob('.lulibre-adopt-*')), [])
+
+    def test_successful_replacement_changes_only_the_link(self):
+        old = self.root / 'old/arxiv.json'
+        source = self.root / 'new/arxiv.json'
+        old.parent.mkdir()
+        source.parent.mkdir()
+        old.write_text('old data\n')
+        source.write_text('new data\n')
+        self.assertEqual(self.run_cli('add', str(old)).returncode, 0)
+        self.assertEqual(self.run_cli('add', str(source)).returncode, 0)
+        target = self.cache.parent / 'arxiv.json'
+        self.assertEqual(target.resolve(), source)
+        self.assertEqual(old.read_text(), 'old data\n')
+        self.assertEqual(source.read_text(), 'new data\n')
+        self.assertEqual(list(self.cache.parent.glob('.lulibre-adopt-*')), [])
+
+    def test_existing_link_stays_available_until_replacement_commits(self):
+        old = self.root / 'old/arxiv.json'
+        source = self.root / 'new/arxiv.json'
+        old.parent.mkdir()
+        source.parent.mkdir()
+        old.write_text('old data\n')
+        source.write_text('new data\n')
+        self.assertEqual(self.run_cli('add', str(old)).returncode, 0)
+        ready, release = self.root / 'ready', self.root / 'release'
+        (self.config / 'init.lua').write_text(r'''
+local uv = require "luv"
+local symlink = uv.fs_symlink
+uv.fs_symlink = function(...)
+  local ok, why = symlink(...)
+  local f = assert(io.open(os.getenv("ADOPT_READY"), "w")); f:close()
+  while not uv.fs_stat(os.getenv("ADOPT_RELEASE")) do taskman.sleep(5) end
+  return ok, why
+end
+utils.exec = function() error("external processes forbidden") end
+require("curl").req = function() error("network forbidden") end
+''')
+        command = [BIN, '-C', str(self.config), '-L', str(self.root / 'absent-library'),
+                   '-o', 'path.netdb=' + str(self.cache), 'datasets', 'add', str(source)]
+        process = subprocess.Popen(command, cwd=self.root, env=self.env | {
+            'ADOPT_READY':str(ready), 'ADOPT_RELEASE':str(release)}, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 3
+            while not ready.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertTrue(ready.exists(), 'adoption did not stage its link')
+            target = self.cache.parent / 'arxiv.json'
+            self.assertEqual(target.resolve(), old)
+            self.assertEqual(target.read_text(), 'old data\n')
+        finally:
+            release.touch()
+            try:
+                out, err = process.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                raise
+        self.assertEqual(process.returncode, 0, out + err)
+        self.assertEqual(target.resolve(), source)
+        self.assertEqual(list(self.cache.parent.glob('.lulibre-adopt-*')), [])
+
+    def test_directory_with_a_known_filename_is_rejected(self):
+        source = self.root / 'arxiv.json'
+        source.mkdir()
+        r = self.run_cli('add', str(source))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('not a regular file', r.stdout + r.stderr)
+        self.assertFalse((self.cache.parent / 'arxiv.json').is_symlink())
+
+    def test_dated_downloads_link_under_canonical_names_without_fetching(self):
+        source = self.root / 'existing downloads'
+        source.mkdir()
+        names = {'ol_dump_editions_2026-11-01.txt.gz':'ol_dump_editions_latest.txt.gz',
+                 'ol_dump_authors_2026-11-01.txt.gz':'ol_dump_authors_latest.txt.gz',
+                 'arxiv-metadata-2026-11-01.json':'arxiv-metadata-oai-snapshot.json'}
+        for name in names: (source / name).write_text('fixture ' + name)
+        r = self.run_cli('add', *(str(source / name) for name in names))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        for name, canonical in names.items():
+            self.assertEqual((self.cache.parent / canonical).resolve(), source / name)
+            self.assertEqual((source / name).read_text(), 'fixture ' + name)
+        r = self.run_cli('list')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('partly on this machine', r.stdout)
+        self.assertFalse(self.cache.exists())
 
     def test_relative_cache_paths_use_their_parent_directory(self):
         source = self.root / "arxiv.json"
