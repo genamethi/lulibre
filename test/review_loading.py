@@ -32,32 +32,11 @@ wit.accept(accepted)
 wit.set(1,{{field="title",value="Gamma",source="online"}},b)
 wit.manual(a,2,"publisher","")
 local db=sql.open(setman.get("path.witdb"),sqlite.OPEN_READWRITE)
--- The old per-field reader is a semantic reference, not a timing benchmark.
-local function legacy(book,which,deep)
-  local out={}
-  for _,f in ipairs(sql.run(db,"SELECT * FROM review_fields WHERE review=? AND book=? ORDER BY field",which,book)) do
-    local chosen,revision=wit.accepted(book,f.field)
-    local alts=sql.run(db,"SELECT w.*,r.name AS review_name FROM wits w LEFT JOIN reviews r ON r.id=w.review"
-      .." WHERE w.book=? AND w.field=? AND ((w.active=1 AND (? OR w.hidden=0)) OR w.id=?)"
-      .." ORDER BY (w.review=?) DESC,w.review,w.alt,w.id",book,f.field,deep and 1 or 0,chosen and chosen.id,which)
-    local own
-    for _,alt in ipairs(alts) do
-      if alt.active==1 and alt.review==which and not own then own=alt end
-      if chosen and alt.id==chosen.id then alt.decision="accept" end
-    end
-    if own or chosen or deep then
-      if #alts==0 then alts[1]={field=f.field,value=wit.now(book,f.field) or "",source="live",live=true} end
-      out[#out+1]={field=f.field,alts=alts,proposed=own,accepted=chosen,revision=revision,
-        stale=f.live~=(wit.now(book,f.field) or "") or f.revision~=revision}
-    end
-  end
-  return out
-end
-for _,which in ipairs{a,b} do
-  for _,deep in ipairs{false,true} do
-    for _,book in ipairs{1,2} do same(legacy(book,which,deep),wit.get(book,{review=which,deep=deep})) end
-  end
-end
+-- Bulk and single-book reads preserve review ownership and explicit alternatives.
+local fa=wit.get(1,{review=a})[1]
+local fb=wit.get(1,{review=b})[1]
+eq(fa.proposed.value,"Alpha");assert(not fa.accepted and not fa.stale)
+eq(fb.proposed.value,"Gamma");eq(fb.accepted.id,accepted);assert(not fb.stale)
 local all,order=wit.all{review=a,books={2,1,2}}
 eq(#order,2);eq(order[1],2);eq(order[2],1)
 same(all[1],wit.get(1,{review=a}));same(all[2],wit.get(2,{review=a}))
@@ -68,10 +47,11 @@ local migrated=wit.get(1,{review=a})[1]
 assert(not migrated.stale)
 local baseline=sql.run(db,"SELECT live,revision FROM review_fields WHERE review=? AND book=1 AND field='title'",a)[1]
 eq(baseline.live,wit.now(1,"title"));eq(baseline.revision,migrated.revision)
--- A cleared choice still has a revision; discarded origins retain accepted values.
-wit.unmark(accepted);same(legacy(1,a,false),wit.get(1,{review=a}))
+-- Clearing or discarding another review never changes this review's decision.
+wit.unmark(accepted);assert(not wit.get(1,{review=a})[1].accepted)
 wit.accept(accepted);wit.discard(b)
-same(legacy(1,a,false),wit.get(1,{review=a}))
+eq(#wit.get(1,{review=a})[1].alts,1)
+eq(wit.history(1,"title")[1].value,"Beta")
 -- Query growth depends on book chunks, never on field count.
 local ids={}
 for book=1001,1501 do
@@ -276,7 +256,7 @@ for _,f in ipairs(accepted) do if f.field=="publisher" then wit.accept(f.propose
 local unrelated=wit.new("Other sources")
 wit.set(2,{{field="series",value="Other review untouched",source="choice-b"}},unrelated)
 wit.filter_sources(filtered,{["choice-a"]=true})
-eq(wit.accepted(1,"publisher").value,"Keep accepted")
+eq(wit.accepted(1,"publisher",filtered).value,"Keep accepted")
 local surviving=wit.get(1,{review=filtered});eq(#surviving,2)
 eq(wit.get(2,{review=unrelated})[1].proposed.value,"Other review untouched")
 net.keys,service.kept=keys,kept
@@ -290,6 +270,20 @@ net.keys=function() return {{service="offline-alone",key="local-only"}} end
 net.enrich_many({1},{review=flow,offline=true,services={["offline-alone"]=true}})
 eq(requested,1)
 net.keys=oldkeys
+-- An accepted alternate keeps its displayed identity after the origin is discarded.
+local origin=wit.new("Cycle origin")
+wit.set(7001,{{field="title",value="Origin title",source="fixture"}},origin)
+local destination=wit.new("Cycle destination")
+wit.set(7001,{{field="title",value="Destination title",source="fixture"}},destination)
+rows=open(destination,"proposals")
+local chosen=field(rows,7001,"title")
+spec.actions.next(chosen);chosen=field(spec.items(),7001,"title")
+eq(chosen.alts[chosen.i].value,"Origin title")
+spec.actions.accept(chosen)
+wit.discard(origin)
+chosen=field(spec.items(),7001,"title")
+eq(chosen.alts[chosen.i].value,"Origin title")
+assert(review.cells(chosen,chosen.current)[1]:find("✓",1,true))
 -- Page passages use indexed text, source spans and the indexing timestamp.
 local index=sql.open(setman.get("path.indexdb"),sqlite.OPEN_READWRITE)
 sql.run(index,"INSERT OR IGNORE INTO files(book,format,path,outcome,npages,indexed_at) VALUES(2,'TXT','fixture.txt',1,3,701)")

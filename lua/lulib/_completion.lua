@@ -35,6 +35,9 @@ function M.for_field(book, field, alternatives)
     until not at
   end
   for _, alt in ipairs(alternatives or {}) do add(alt.edited or alt.value or "", alt.source) end
+  for _, candidate in ipairs(require("wit").suggestions(book, field)) do
+    add(candidate.edited or candidate.value or "", candidate.review and ("review " .. candidate.review) or "previous entry")
+  end
   local column = columns[field]
   if not column then return out end
 

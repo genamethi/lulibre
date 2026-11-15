@@ -122,6 +122,7 @@ function M.change(ids)
     end
   end
   if #changes == 0 then return uiman.notify("nothing was filled in: nothing changed") end
+  require("wit").remember_many(changes)
   local batch, err = store.apply(changes, "change at once")
   if err then return uiman.notify(err, "error") end
   uiman.notify(batch and ("changed %s: :undo puts it back"):format(plural(#ids, "book")) or "nothing was to change")
@@ -280,7 +281,7 @@ function M.propose_review(selected)
       { title = "", items = {
         { kind = "note", label = "Source selection controls cached records and new requests for this run." },
         { kind = "note", label = "Files are still parsed when local datasets are unchecked." },
-        { kind = "note", label = "Existing accepted choices are kept, regardless of source or score." },
+        { kind = "note", label = "This review keeps its accepted choices, regardless of source or score." },
       } },
       { title = "Which fields", items = fields },
       { title = "What is there already", items = {

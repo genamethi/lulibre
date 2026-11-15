@@ -300,10 +300,23 @@ as arrivals. `x`/`X` toggle all fields for one/all loaded books; `Alt+x`/`Alt+X`
 toggle proposed fields. Expansion preserves the selected field when available;
 collapsing selects the book heading, and reopening restores the remembered field.
 
-`review_changed` is `keep` by default: reopening a review flags changed live
-values or shared accepted choices. Set it to `drop` to remove stale contributions,
-or `rerun` to regenerate affected fields using the review's captured choices.
-Both operations are also available as review actions (`c` and `C` by default).
+`clear_on_stale_field` defaults to `true`: a live change to any field selected
+for proposal generation removes the entire book from that review, even if the
+field received no proposal. Unrelated field changes leave the review alone.
+`clear_on_changed_identifier` also defaults to `true`: any identifier change
+removes the book, including identifiers outside the selected fields.
+
+With automatic clearing disabled, stale fields remain flagged and the write
+picker offers book-level write/clear choices for the pending batch. Skipping or
+cancelling aborts all pending writes. `Alt+c` clears stale books; `C` regenerates
+changed fields with the original choices. The older `review_changed` opening
+policy (`keep`, `drop`, `rerun`) remains available after automatic clearing.
+
+`field_history_limit` defaults to `10`, per book and field. It is a nonnegative
+integer; zero disables retention. History is a distinct FIFO of accepted and
+submitted manual values, separate from review proposals. Reaccepting a value
+already cached does not move it. Reducing the limit trims a field when its history
+is read or another value is entered. All three settings appear in Configuration.
 
 `proposal_sources` defaults to `all`. Set `none` to use only file/grammar evidence,
 or list individual metadata services separated by commas, for example

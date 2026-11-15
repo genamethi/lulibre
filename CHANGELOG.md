@@ -6,10 +6,14 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Made review acceptance independent. Other reviews supply explicit alternatives without populating empty proposal fields or inheriting decisions. Writes submit only the current review's decisions.
+- Added selected-field and identifier stale-book clearing, both enabled by default, and book-level stale write/clear choices across a pending batch. Cleared and completed books reject late results.
+- Added configurable FIFO history of accepted and manual values per book and field, including native edit completion. Discarding reviews deletes proposals while preserving bounded acceptance history.
+
 - Clarified proposal controls for network access, cached sources, display scores and automatic acceptance. Documented how earlier accepted choices persist across proposal runs.
 
 - Restored Review field completion from proposals, related books and library values. List fields complete individual items, and uncommon library values remain available.
-- Direct `:edit` writes target the focused panel book and preserve the shared accepted choice.
+- Direct `:edit` writes target the focused panel book.
 - Added task names, parent ids, wait reasons, deadlines and recent results to `:tasks`. Inspection works while Lua is busy. Named tasks log their start and result; proposal phases and metadata workers identify their work.
 
 - Restored Review Enter editing, c clearing and reject hints. Enforced Library command ownership at execution and prompt entry, including rebound commands and Library pickers.

@@ -84,7 +84,7 @@ and `lulib.build.commit`, and a crash log names both.
 | | |
 |---|---|
 | `make unit` | `test/unit.c` (the C core) and `test/core.c` (the runtime: settings, events, the registry) |
-| `make check` | the unit tests, `test/lint.sh` (rules the sources can be searched for: no `strerror`), `test/runtime.sh` (settings, init.lua, where modules are found, the sync folder read), `test/net.sh` (online lookups with canned answers, no network), `test/reviews.sh` (shared accepted choices, preserved candidate ids, delayed writes, migration and child cancellation, using throwaway databases and a mock store), `test/curl.sh` (the curl module against a server of its own in a private network namespace), `test/first.sh` (the questions asked on a terminal when no library is set, with a calibre-server of its own in private process and network namespaces), `test/setup.sh` (setup/install.sh under a temporary prefix, the settings it writes, and the setup screen in a private tmux server) and `test/places.sh` (where a screen's views go, the pager and the picker above the windows, and a tab screen's tab, in a private tmux server) |
+| `make check` | the unit tests, `test/lint.sh` (rules the sources can be searched for: no `strerror`), `test/runtime.sh` (settings, init.lua, where modules are found, the sync folder read), `test/net.sh` (online lookups with canned answers, no network), `test/reviews.sh` (independent review decisions, FIFO acceptance history, stale-book batch choices, delayed writes, migration and child cancellation, using throwaway databases and a mock store), `test/curl.sh` (the curl module against a server of its own in a private network namespace), `test/first.sh` (the questions asked on a terminal when no library is set, with a calibre-server of its own in private process and network namespaces), `test/setup.sh` (setup/install.sh under a temporary prefix, the settings it writes, and the setup screen in a private tmux server) and `test/places.sh` (where a screen's views go, the pager and the picker above the windows, and a tab screen's tab, in a private tmux server) |
 | `make e2e` | every end-to-end test: those six, `test/write.sh` (the write path against throwaway libraries, straight to the folder and through a content server) `test/tasks.py` (tasks that never wait, in the interface on a pseudo-terminal: reported, cancelled, and quitting past one) and `test/screens.py` (`uiman.list`, `uiman.form`, review, a key bound to a function, a pick cancelled late, `:source sync` reading the folder again, on a pseudo-terminal) |
 
 Previously the end-to-end tests drove the 0.2 Lua runtime. Now they are
@@ -130,14 +130,13 @@ worker cleanup across `:restart-scripts`.
 canned sources: work independent of review loading, one dataset scan per captured
 scope, covered identifiers avoiding online requests, preserved candidate ids and
 decisions, captured choices/destinations, cancellation, failures and cached misses.
-It also checks that source selection preserves earlier accepted choices, automatic
+It also checks that source selection does not import another review’s decisions, automatic
 acceptance is off by default, and an enabled threshold applies only to new choices.
 The C unit suite covers legacy and extended Alt modifiers, shifted Alt case
 and legacy Ctrl/Shift+Tab input. External processes and network requests are
 forbidden. `test/review_loading.py`
-compares bulk state against the preceding per-field reader, including archived
-accepted references, manual blanks, hidden fields, stale/migrated baselines and
-cleared revisions. A synthetic 2,004-field review checks that membership/candidate query counts grow
+compares bulk and single-book state, including independent decisions, manual
+blanks, hidden fields, stale/migrated baselines and cleared revisions. A synthetic 2,004-field review checks that membership/candidate query counts grow
 with book chunks, not fields. Live values still use the native field reader,
 with one read per displayed field in each build. It also exercises saved-review loading, unseen
 arrivals, acknowledgements, pending status, live/proposed identifier rows and all four expansion policies.

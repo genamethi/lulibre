@@ -764,6 +764,7 @@ static void form_typed(struct tui *t, const char *text, void *ud) {
       free(p->change[i]);
       p->change[i] = xstrdup(text);
       field_changed(p, i);
+      if (p->event) p->event(p, "edit", i, text, p->event_ud);
     } else if (p->event) {
       p->event(p, "edit", i, text, p->event_ud);
     }
@@ -781,6 +782,7 @@ static int form_action(struct tui *t, struct panel *p, int a) {
     p->refs++; /* until the line is done with it */
     p->editing = i;
     tui_input(t, label, now, form_typed, p);
+    if (p->form == FORM_STAGED && p->event) p->event(p, "editing", i, NULL, p->event_ud);
     free(label);
     return 1;
   }

@@ -347,8 +347,7 @@ cataloguing blocks, copyright lines, series, journals, the title page. A grammar
 can also be a function, `fn(t, book)`, returning fields.
 
 A **wit** is an immutable candidate for a book's field, with its source and
-originating review. Reviews contribute alternatives; each book/field has one
-shared accepted reference. An empty reference follows the live library value.
+originating review. Each review has its own accepted reference for a book and field. An empty reference follows the live library value.
 An accepted empty string instead means an intentional blank. Editing in review
 creates a manual candidate; editing elsewhere changes only the live record.
 Reranking replaces active contributions without replacing an accepted candidate.
@@ -361,19 +360,26 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 |---|---|
 | `wit.set(book, wits [, review])` | replaces active contributions, preserving accepted references: each `{field=, value=, source=, score=, agree=, disagree=, file=, start=, stop=, hidden=}`, a field's in rank order |
 | `wit.extend(book, wits [, review])` | append late contributions, deduplicating by value and provenance; existing candidate ids, ranks, accepted choices and baselines remain intact |
-| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, shared `accepted`, `current`, and `stale`; alternatives include `review` and `review_name` |
-| `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | select a shared candidate, reject a contribution, or follow the live value |
+| `wit.get(book [, {review=, deep=}])` | `{ {field=, alts = { {id=, value=, source=, score=, agree=, disagree=, start=, stop=, hidden=, decision=, edited=}, ... } }, ... }`; hidden ones only if deep; fields also include `proposed`, review-local `accepted`, `current`, and `stale`; alternatives include `review` and `review_name` |
+| `wit.accept(id [, value])` `wit.reject(id)` `wit.unmark(id)` | accept a candidate in its own or a specified review, reject a contribution, or follow the live value |
 | `wit.accept_many(candidates [, review])` `wit.reject_many(candidates [, review])` | accept or reject a captured group of candidate rows in one transaction; neither writes to calibre |
 | `wit.filter_sources(review, allowed)` | retire contributions from unselected metadata sources while preserving accepted references |
 | `wit.write([review])` | waits: writes a snapshot for the review's fields; returns batch and field count; clears only submitted revisions, preserving newer choices |
 | `wit.current()` `wit.open(review)` `wit.new([name])` `wit.name(review, name)` `wit.discard(review)` `wit.reviews()` `wit.books([{review=, deep=}])` | the reviews |
 | `wit.all([{review=, deep=, books=, now=}])` | bulk field state keyed by book plus book order; books restricts reads in captured order, in chunks of at most 400; now(book, field) optionally supplies a live-value reader |
 | `wit.scope([review])` / `wit.info(review)` | captured membership including books with no visible proposals / review metadata without aggregate counts |
-| `wit.accepted(book, field)` | the shared accepted candidate (or nil) and monotonic revision |
+| `wit.accepted(book, field [, review])` | the review’s accepted candidate (or nil) and monotonic revision |
 | `wit.manual(review, book, field, value)` | create and accept a manual candidate |
-| `wit.prepare(review [, books])` / `wit.prepare_from(review [, books])` | snapshot shared decisions / this review's own suggestions without writing; pass the snapshot to `wit.write` after confirmation |
-| `wit.select_review(review [, book, field, books])` | select this review's first contribution for one field or all matching fields |
-| `wit.changed(review)` / `wit.drop_changed(review)` | inspect or drop contributions whose baseline changed; dropping preserves the accepted reference |
+| `wit.prepare(review [, books])` / `wit.prepare_from(review [, books])` | snapshot this review’s decisions / this review's own suggestions without writing; pass the snapshot to `wit.write` after confirmation |
+| `wit.select_review(review [, book, field, books])` | accept this review's first contribution for one field or all matching fields |
+| `wit.changed(review)` / `wit.drop_changed(review)` | inspect changed live fields / remove their whole books from this review; history survives |
+| `wit.history(book, field)` / `wit.remember(book, field, value)` | read the distinct FIFO / record a submitted manual value; bounded by `field_history_limit` |
+| `wit.remember_many(changes)` | cache a batch of submitted manual values in one transaction; removed list items are excluded |
+| `wit.suggestions(book, field)` | explicit editing choices from history, active proposals and pending review entries |
+| `wit.begin(review, books, only)` / `wit.capture(review, book, only)` | begin explicit generation / capture selected-field and identifier baselines before waiting |
+| `wit.available(review, book)` / `wit.clear_books(review, books)` | check whether late results may contribute / remove books and block late results |
+| `wit.refresh(review [, books])` | apply automatic stale-book removal; returns removed book ids |
+| `wit.stale(snapshot)` | group stale pending decisions by book before confirming a write |
 | `wit.context(review [, settings])` | read or replace captured generation choices as a detached table |
 | `lulib._propose.changed(review)` | regenerate only changed fields using captured choices; returns count or nil and reason if choices are unavailable |
 | `wit.prune([review])` | drops the proposals whose value the record now holds |
@@ -592,7 +598,7 @@ after their separator (` & ` for authors, `, ` for tags, identifiers and
 languages). Suggestions read the current index and already loaded proposals;
 opening the editor does not extract files or start proposal requests. The direct
 `:edit` form edits the focused book’s live fields, including when opened from
-Review. These edits leave the shared accepted choice intact.
+Review. These edits change live data; the stale-book settings govern affected reviews.
 
 ## Tasks, processes, indexing: taskman, utils
 
@@ -697,7 +703,7 @@ with bounded parameter groups. `wit.summary(review)` returns `books`,
 review. `wit.books` uses persisted first-visible-proposal arrival order.
 `wit.sync()` obtains Sync’s separate persistent review without selecting it as
 current; `wit.sync_scope(books)` aligns its membership with staged files while
-preserving shared accepted references.
+preserving accepted values in field history.
 
 `wit.accept_many(candidates, review)` accepts captured displayed candidates in a
 single transaction; each candidate supplies `id` and optional `edited`.

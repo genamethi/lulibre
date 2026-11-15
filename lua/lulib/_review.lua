@@ -1,6 +1,6 @@
---- Review contributions alongside the live record and shared accepted choice.
+--- Review contributions alongside the live record and review-local accepted choice.
 -- Space cycles alternatives from every review. Accepting or editing updates
--- the shared choice. Writing requires confirmation and preserves newer edits.
+-- this review's choice. Writing requires confirmation and preserves newer edits.
 -- @library lulib._review
 local bookman = require "bookman"
 local check = require "lulib._check"
@@ -23,8 +23,8 @@ local own, get = require "lulib._expose" (M) -- internal (expose_modules)
 -- its content and provenance, independently of its temporary database id.
 local function alternative(a)
   local parts = {}
-  for _, name in ipairs { "review", "value", "edited", "source", "file", "start", "stop", "op" } do
-    local value = tostring(a[name])
+  for _, name in ipairs { "review", "value", "source", "file", "start", "stop", "op" } do
+    local value = tostring(name == "review" and (a.origin_review or a.review) or name == "value" and (a.edited or a.value) or a[name])
     parts[#parts + 1] = #value .. ":" .. value
   end
   return table.concat(parts, "|")
@@ -51,16 +51,47 @@ end
 --     review.actions.mine = function(e, alt, view) ... end
 --     scrnman.create("review", review.screen)
 
---- Confirms the exact write snapshot before submitting it to the store.
+local function counted(n, noun) return ("%d %s%s"):format(n, noun, n == 1 and "" or "s") end
+
+--- Confirms stale books and the exact write before submitting any changes.
 function M.write(view, own_values)
   local snapshot = own_values and wit.prepare_from(view.review, view.filter, view.deep) or wit.prepare(view.review, view.filter)
   if #snapshot.fields == 0 then uiman.notify("No field decisions to write."); return true, nil, true end
-  local answer = uiman.input { prompt = ("Write %s for %d fields? (y/N) "):format(
-    own_values and "this review's suggestions" or "field decisions", #snapshot.fields) }
+  local stale, clears = wit.stale(snapshot), {}
+  snapshot.allow_stale = {}
+  local count = 0
+  for _, book in ipairs(stale) do count = count + #book.fields end
+  for i, book in ipairs(stale) do
+    if not snapshot.allow_stale[book.book] and not clears[book.book] then
+      local candidate = book.fields[1].candidate
+      local metadata = bookman.get(book.book)
+      local _, action = uiman.pick({ "Write", "Write all", "Clear", "Clear all", "Skip these", "Cancel" }, {
+        title = ("%s in %s — %s — %s: %s"):format(counted(count, "stale decision"), counted(#stale, "book"),
+          metadata and metadata.title or tostring(book.book), candidate.field, candidate.edited or candidate.value) })
+      if not action or action >= 5 then return true, nil, false end
+      local all = action == 2 or action == 4
+      for j = all and 1 or i, all and #stale or i do
+        snapshot.allow_stale[stale[j].book] = action <= 2 or nil
+        clears[stale[j].book] = action > 2 or nil
+      end
+    end
+  end
+  local fields, books = {}, {}
+  for _, field in ipairs(snapshot.fields) do if not clears[field.candidate.book] then fields[#fields + 1] = field end end
+  for book in pairs(clears) do books[#books + 1] = book end
+  snapshot.fields = fields
+  local prompt = #fields > 0 and "Write " .. counted(#fields, "field") or ""
+  if #books > 0 then
+    prompt = prompt .. (#fields > 0 and " and clear " or "Clear ") .. counted(#books, "book") .. " from this review"
+  end
+  local answer = uiman.input { prompt = prompt .. "? (y/N) " }
   if not answer or answer:lower() ~= "y" then return true, nil, false end
   local batch, n = wit.write(snapshot)
   if not batch then return nil, n end
-  uiman.notify(("Written: %d fields."):format(n))
+  wit.clear_books(view.review, books)
+  local message = n > 0 and counted(n, "field") .. " written." or ""
+  if #books > 0 then message = message .. (n > 0 and " " or "") .. counted(#books, "book") .. " cleared from this review." end
+  uiman.notify(message)
   return true, nil, true
 end
 own.screen = {
@@ -172,7 +203,7 @@ own.actions = {
   end,
   from_review = function(e,_,view) view.select_origin(e.book,e.field);return true end,
   from_review_all = function(_,_,view) view.select_origin();return true end,
-  drop_changed = function(_, _, view) uiman.notify(("Dropped %d changed fields from this review."):format(wit.drop_changed(view.review))); return true end,
+  drop_changed = function(_, _, view) uiman.notify(("Cleared %d stale books from this review."):format(wit.drop_changed(view.review))); return true end,
   rerun_changed = function(_, _, view)
     local n, err = propose.changed(view.review)
     if not n then return nil, err end
@@ -328,18 +359,19 @@ function M.about(e)
   return rows
 end
 
---- A row's cells: badge, field, live value, shared accepted value, displayed
+--- A row's cells: badge, field, live value, review-local accepted value, displayed
 -- proposal, alternative count, confidence and source with originating review.
 function M.cells(entry, current)
   local alt = entry.alts[entry.i]
   local which = not alt.live and ("%d/%d"):format(entry.i, #entry.alts) or ""
-  local mark = (entry.accepted and alt.id == entry.accepted.id or alt.decision == "accept") and "✓"
+  local mark = (entry.accepted and alt.id and (alt.id == entry.accepted.id or alt.id == entry.accepted.origin_candidate) or alt.decision == "accept") and "✓"
     or alt.decision == "reject" and "×" or " "
   mark = mark .. (entry.badge or M.marks.silent) .. (entry.stale and "!" or "")
   local label = entry.field:gsub("^identifier:", "id:")
   return { mark, label, current or "", entry.accepted and (entry.accepted.edited or entry.accepted.value) or "",
-    (alt.edited or alt.value) == "" and "(blank)" or alt.edited or alt.value, which, shown_score(alt.score),
-    alt.source .. (alt.review and (" [review " .. alt.review .. "]") or "") }
+    entry.stale and "<value changed; proposal stale>" or alt.live and "" or
+      ((alt.edited or alt.value) == "" and "(blank)" or alt.edited or alt.value), which, shown_score(alt.score),
+    alt.source .. ((alt.origin_review or alt.review) and (" [review " .. (alt.origin_review or alt.review) .. "]") or "") }
 end
 
 --- Opens the view on the current review, and returns when it closes.
@@ -372,7 +404,7 @@ function M.open(books, o)
   local function selected(field,book)
     local key=view.review..":"..book..":"..field.field
     for _,alt in ipairs(field.alts) do if alternative(alt)==view.which[key] then return alt end end
-    return field.accepted or field.proposed or field.alts[1]
+    return field.accepted or field.proposed
   end
   view.candidates=function(only_book,unresolved)
     local out={}
@@ -430,6 +462,7 @@ function M.open(books, o)
     end end
     view.restore=e.book and (view.review..":"..e.book..":head") or nil
   end
+  wit.refresh(view.review)
   local policy = o and o.changed or setman.get("review_changed")
   if policy == "drop" then wit.drop_changed(view.review)
   elseif policy == "rerun" then
@@ -524,7 +557,7 @@ function M.open(books, o)
         byfield[f.field] = f
         local count = 0
         for _, alt in ipairs(f.alts) do
-          if not alt.live then
+          if not alt.live and alt.review == review and alt.active == 1 then
             count = count + 1
             local identity = f.field .. "\0" .. alternative(alt)
             present[identity] = true
@@ -570,7 +603,7 @@ function M.open(books, o)
           for _, f in ipairs(fields) do if f.field:match("^identifier:") then add(f.field) end end
         elseif byfield[field] or mode == "all" then add(field) end
       end
-      for _, field in ipairs(fields) do add(field.field) end
+      for _, field in ipairs(fields) do if field.field ~= "identifiers" then add(field.field) end end
       local file
       if mode ~= "closed" then
         file = kept.file_of(book)
@@ -578,11 +611,11 @@ function M.open(books, o)
       local stamp = file and (tostring(file.id) .. ":" .. tostring(file.indexed)) or ""
       for _, field in ipairs(order) do
         local f = byfield[field]
-        local plain = not f or f.count == 0
+        local plain = not f or f.count == 0 and not f.accepted
         if (mode == "all" or mode == "proposals" and not plain) and not (f and f.rejected and not view.deep) then
           local key = review .. ":" .. book .. ":" .. field
           if not f then
-            local accepted, revision = wit.accepted(book, field)
+            local accepted, revision = wit.accepted(book, field, review)
             f = { field = field, accepted = accepted, revision = revision,
               alts = { accepted or { field = field, value = current(book, field), source = "live", live = true } } }
           end
@@ -596,10 +629,22 @@ function M.open(books, o)
             local identity = alternative(alt)
             if available[identity] then ordered[#ordered + 1] = alt; nextids[#nextids + 1] = identity; available[identity] = nil end
           end
+          local grouped, groupids = {}, {}
+          for _, own in ipairs {true, false} do
+            for n, alt in ipairs(ordered) do
+              if (alt.review == review or alt.live == true) == own then
+                grouped[#grouped + 1] = alt; groupids[#groupids + 1] = nextids[n]
+              end
+            end
+          end
+          ordered, nextids = grouped, groupids
           view.alternatives[key] = nextids
           local i
           for n, alt in ipairs(ordered) do if alternative(alt) == view.which[key] then i = n end end
           if not i then for n, alt in ipairs(ordered) do if f.proposed and alt.id == f.proposed.id then i = n; break end end end
+          if not i and f.accepted then
+            for n, alt in ipairs(ordered) do if alt.id == f.accepted.id then i = n; break end end
+          end
           i = i or 1; view.which[key] = alternative(ordered[i])
           local value = current(book, field)
           out[#out + 1] = { book = book, field = field, alts = ordered, i = i, key = key, stamp = stamp,
@@ -691,6 +736,7 @@ function M.open(books, o)
         else view.evidence = {} end
       end,
       records_changed = function()
+        wit.refresh(view.review)
         view.evidence = {}
         if setman.get("review_prune") then wit.prune(view.review) end
       end,

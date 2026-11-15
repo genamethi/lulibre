@@ -209,7 +209,7 @@ membership belong to Review; Sync membership follows the folder.
 The bottom bar names the active review (or `Review N`) on the left. Review
 counts cover the complete review: books with proposals versus submitted books,
 accepted fields, unresolved fields, `` proposals and `⫶☰` fields. An unresolved
-field has visible proposals without a shared accepted candidate. The counts
+field has visible proposals without a accepted candidate in this review. The counts
 include books beyond the currently loaded rows. Global `⏳︎` tasks, `` unseen
 errors and `` unseen warnings remain visible across tabs. Icons are monochrome. Global counter sections reserve at least five digits,
 keep zero counts visible and retain any larger width reached during the session
@@ -233,15 +233,15 @@ In review, one row per field:
 |---|---|
 | `a` | accept the displayed field and advance; on a book header, accept the book’s displayed proposals and advance to the next book header |
 | `A` | accept the displayed/default choices for all unresolved fields in the complete review |
-| `Enter` (`e` also works) | edit the shared accepted value (or live value), then accept the manual entry |
+| `Enter` (`e` also works) | edit this review’s accepted value (or live value), then accept the manual entry |
 | `c` | accept a manual blank for this field; write still requires confirmation |
 | `r` | reject the displayed proposal |
 | `u` | take the mark off |
 | `Space` | show the next alternative |
-| `w` | confirm and write shared field decisions for this review's fields |
+| `w` | confirm and write this review’s field decisions |
 | `W` | confirm and write this review's own suggestions |
 | `f` / `F` | display this review’s suggestion for the field / all fields in scope, without accepting it |
-| `Alt+c` | drop contributions flagged “Current value changed since review.” |
+| `Alt+c` | clear books with stale selected fields |
 | `C` | regenerate changed fields using the original generation choices |
 | `z` | show or hide what the review otherwise doesn't |
 | `s` | name the review |
@@ -257,11 +257,17 @@ In review, one row per field:
 | `S` | stop this review's proposal generation |
 | `q` | close |
 
-Reviews keep their own contributions and generation choices. The Live column
-shows the library value, Accepted shows the shared pending choice, and Proposed
-shows the suggestion being inspected. Space cycles alternatives contributed by
-all reviews, with their origins shown. Accepting in one review updates the shared
-choice seen in every other review. Background suggestions do not replace it.
+Each review owns its proposals, pending manual entries and accepted decisions.
+Live shows the library value; Accepted shows this review's pending decision;
+Proposed initially shows this review's suggestion. Accepting in another review
+does not change these columns or mark this review stale.
+
+On a field with a proposal from this review, Space cycles its alternatives first,
+then alternatives from other reviews, labelled with their review ids. Accepting
+one of those values creates a decision in this review and preserves its origin.
+A field without this review's proposal cannot acquire another review's proposal
+by default. Editing explicitly offers saved accepted values, active proposals
+and pending manual entries from other reviews.
 
 Rows keep their book and field identities as sources arrive. Expanding preserves
 the selected field and scroll position; collapsing selects its
@@ -284,15 +290,37 @@ Bulk acceptance uses one database transaction and does not write library values.
 
 Writing asks `(y/N)`; only `y` submits the captured values. A newer choice made
 while a write waits remains pending. A manual edit outside review changes the
-live value without selecting a proposal. Dropping a review or stale contribution
-preserves any accepted candidate originating there.
+live value without accepting a proposal in a review.
 
-“Current value changed since review.” flags a changed live value or accepted
-reference. `review_changed` controls opening behavior: `keep` (default) retains
-and flags contributions, `drop` drops stale contributions, and `rerun` regenerates
-affected fields with the original choices. The `c` and `C` actions remain available.
-Older reviews without saved generation choices report that they cannot rerun;
-their contributions and accepted choices remain available.
+A live change to a field selected for proposal generation makes the book stale,
+even when that field received no proposal. By default, `clear_on_stale_field`
+removes the entire book from the review. `clear_on_changed_identifier` also
+removes a book when an identifier changes outside the selected fields. Unrelated
+field changes do not remove the book. Late source results cannot restore a
+removed book; explicitly proposing the book again can.
+
+With automatic clearing disabled, affected fields show
+`<value changed; proposal stale>`. Before writing, a picker counts stale decisions
+and books and shows the first affected decision:
+
+| Action | Effect |
+|---|---|
+| Write | Authorize the displayed stale book, then continue checking the batch. |
+| Write all | Authorize all stale books in the pending batch. |
+| Clear | Remove the displayed book from this review when the write is confirmed. |
+| Clear all | Remove all stale books in the pending batch when confirmed. |
+| Skip these | Retain the books and abort all pending writes. |
+| Cancel | Abort without writing or clearing books. |
+
+Acceptance, including automatic acceptance, and submitted manual entries enter a
+separate history for each book and field. `field_history_limit` defaults to 10
+and is available in Configuration. Values are distinct and retained FIFO;
+selecting an existing value does not move it to the back. History survives clearing
+or discarding reviews. Unaccepted proposals do not: discarding a review deletes
+its proposals and pending decisions. Metadata source caches are separate.
+
+`Alt+c` clears stale books; `C` regenerates changed fields with the review's
+captured choices. Older reviews without captured choices cannot rerun them.
 
 Writing is an operation like any other, and `u` in the list puts it back.
 Every decision, rejections too, goes into the journal with the parse that made
@@ -543,9 +571,8 @@ disable parsing the books’ files or reading embedded metadata.
 field; its default is 0.95. Neither setting accepts proposals. The separate
 auto-accept control applies only to empty fields and defaults to 0 (disabled).
 
-Accepted choices belong to book fields and are shared across reviews. A new
-proposal run preserves those choices, including values from unselected sources
-or below the current score thresholds. Other reviews’ alternatives remain
-available when cycling choices. The Accepted column shows the shared decision;
-it does not establish that the current run accepted the value. Writing decisions
-with `w` includes these existing accepted choices.
+Accepted choices belong to an exact review. Repeating proposal generation in
+that review preserves its pending decisions, including choices below the current
+score thresholds or from sources no longer selected. A separate review starts
+without those decisions. Other reviews contribute alternatives only through
+explicit cycling or editing; `w` writes this review's decisions only.

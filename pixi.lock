@@ -5308,6 +5308,7 @@ packages:
   - certifi >=2026.10.19
   - python
   license: Apache-2.0
+  license_family: APACHE
   run_exports: {}
   size: 247610
   timestamp: 1792714897621

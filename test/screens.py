@@ -291,8 +291,32 @@ cmdman.create("demoshared", function()
   wit.set(1, {{field="title",value="Shared Beta",source="B",score=1}}, b)
   wit.accept(aid)
   local f=wit.get(1,{review=b})[1]
-  note("shared columns|" .. f.proposed.value .. "|" .. f.accepted.value)
+  note("shared columns|" .. f.proposed.value .. "|" .. (f.accepted and f.accepted.value or "live"))
   require("lulib._review").open({1})
+end)
+cmdman.create("stalewritefixture", function()
+  local wit, store = require "wit", require "store"
+  local sql, sqlite = require "sql", require "lsqlite3"
+  local previous = wit.current()
+  local review = wit.new("Stale batch")
+  local original, apply = {}, store.apply
+  local db = sql.open(setman.get("path.indexdb"),sqlite.OPEN_READWRITE)
+  setman.set("clear_on_stale_field",false)
+  for _, book in ipairs{1,2} do
+    original[book] = wit.now(book,"title")
+    wit.set(book,{{field="title",value="Stale choice "..book,source="fixture"}},review)
+    wit.accept(wit.get(book,{review=review})[1].proposed.id)
+    sql.run(db,"UPDATE books SET title=title||' changed' WHERE id=?",book)
+  end
+  store.apply=function(changes)
+    local ids={};for _, change in ipairs(changes) do ids[#ids+1]=change.book end
+    table.sort(ids);note("stale batch written|"..table.concat(ids,","));return 903
+  end
+  require("lulib._review").open(nil,{review=review})
+  store.apply=apply
+  for book,value in pairs(original) do sql.run(db,"UPDATE books SET title=? WHERE id=?",value,book) end
+  db:close();setman.set("clear_on_stale_field",true)
+  wit.discard(review);wit.open(previous)
 end)
 cmdman.create("sharedcheck", function()
   local accepted=require("wit").accepted(1,"title")
@@ -417,7 +441,10 @@ keys("\x15\t\r",0.4)
 keys(":lua note('review completion|'..require('wit').accepted(2,'title').value)\r",0.3)
 keys(":edit\r",0.4)
 keys("\r",0.3)
+keys("\x15Completion\t\r",0.3)
+keys("\r",0.3)
 keys("\x15Live edit from Review\r",0.3)
+keys(":lua local h=require('wit').history(2,'title'); note('native history|'..h[#h].value)\r",0.3)
 keys("w",0.8)
 keys(":lua note('accepted after live edit|'..require('wit').accepted(2,'title').value)\r",0.3)
 keys("q",0.4)
@@ -558,6 +585,12 @@ keys("W", 0.4)
 keys("y\r", 1.2)
 keys(":sharedcheck\r", 0.4)
 keys("q", 0.4)
+keys(":stalewritefixture\r",0.6)
+keys("w",0.4)
+stale_picker_shown = b"2 stale decisions in 2 books" in terminal
+keys("\x0e\r",0.3)
+keys("y\r",0.5)
+keys("q",0.3)
 keys("`",0.3)
 keys(":focus j\r",0.3)
 keys(":filter title:missing\r",0.3)
@@ -665,7 +698,7 @@ check("an event in refresh runs its function, and the list reads its items again
 check("the list returns when it closes", "list closed|a" in got)
 check("Review Enter edits and c accepts a blank", "enter edit|Edited via Enter" in got and "clear edit|0" in got)
 check("Review Tab inserts a proposal into the accepted field", "review completion|Completion Proposal" in got)
-check("direct editing from Review targets its book and preserves the accepted choice",
+check("direct editing from Review targets its book without making a review decision",
       "live edit|2|Live edit from Review" in got and "live edit|1|" not in got
       and "accepted after live edit|Completion Proposal" in got)
 check("review source picker exposes individual local sources",source_dialog_shown)
@@ -719,10 +752,12 @@ check("uiman.input lets go of on_change once answered", "on_change let go|true" 
 check("a task's pick cancelled late leaves the picker that took its place open",
       "after" in got and "typed" not in got)
 check("Library console commands cannot mutate the list behind the console", "console ownership|\n" in got)
-check("review shows its own suggestion beside a shared accepted value", "shared columns|Shared Beta|Shared Alpha" in got)
-check("f only displays this review's contribution; a accepts it", "shared accepted|Shared Alpha\nshared accepted|Shared Beta" in got)
+check("stale batch picker writes all stale books after confirmation", stale_picker_shown and "stale batch written|1,2" in got)
+check("native edit records manual entries before writing", "native history|Live edit from Review" in got)
+check("review does not inherit another review's acceptance", "shared columns|Shared Beta|live" in got)
+check("f only displays this review's contribution; a accepts it", "shared accepted|live\nshared accepted|Shared Beta" in got)
 check("W requires confirmation and writes this review's suggestion once", got.count("stored|1|Shared Beta") == 1)
-check("write completion returns the shared field to live", "shared accepted|live" in got)
+check("write completion clears only the written review decision", "shared accepted|live" in got)
 check("refresh callbacks can suppress unrelated list rebuilds", "refresh skipped|1" in got and "filtered reads|1" in got)
 check("local-first review opens while local preparation is blocked", "local review|0|0|0|live" in got)
 check("proposal work completes independently of review loading", "local review|3|3|1|live" in got)

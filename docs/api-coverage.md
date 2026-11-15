@@ -14,7 +14,7 @@ locally after `make api`.
 | [expr](reference/library/expr.html), [lex](reference/library/lex.html) | pattern matching, text predicates and identifier patterns |
 | [iter](reference/library/iter.html), [sql](reference/library/sql.html) | sequence operations and SQLite helpers |
 | [exprman](reference/library/exprman.html) | registering grammars and capturing fields |
-| [wit](reference/library/wit.html), [trust](reference/library/trust.html) | review candidates, shared accepted choices and journal-derived scores |
+| [wit](reference/library/wit.html), [trust](reference/library/trust.html) | review candidates, review decisions and field history and journal-derived scores |
 | [net](reference/library/net.html) | metadata requests, services, response caching and local datasets; submodules share one reference page |
 | [cmd](reference/library/cmd.html) | packaged command functions, dispatched through their module table |
 | [units](reference/library/units.html) | inspecting and applying systemd integration; `plan` and `describe` inspect, `apply` changes unit files |

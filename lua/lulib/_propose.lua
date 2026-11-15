@@ -364,7 +364,7 @@ local running = {}
 function M.propose(book, w, review)
   review = review or wit.current()
   if not wit.exists(review) then return 0 end
-  wit.track(book, review)
+  if not wit.capture(review, book, w.only) then return 0 end
   if not wit.context(review) then wit.context(review, w) end
   local key = review .. ":" .. book
   if rerunning[key] then w.only = rerunning[key] end
@@ -412,6 +412,7 @@ function M.changed(review)
     local scope <close> = setmetatable({}, { __close = function() rerunning[key] = nil end })
     local w = wit.context(review)
     w.only = only
+    wit.rebase(review, book, only)
     if settings.online then require("net").enrich_many({ book }, { titles = settings.titles, services = settings.services, review = review }) end
     M.propose(book, w, review)
   end

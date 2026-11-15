@@ -75,6 +75,7 @@ assert(status.total==7 and status.prepared==7)
 status.books[1].local_ready=false
 assert(run.books[1].local_ready,"status exposed mutable operation state")
 -- A later pass keeps ids/ranks and the baseline from before a live-value change.
+setman.set("clear_on_stale_field",false)
 local old=wit.get(1,{review=a})[1]
 local original=wit.now
 wit.now=function(book,field) if book==1 and field=="title" then return "changed live" end return original(book,field) end
@@ -188,11 +189,12 @@ end
 local review=wit.new("Selected sources")
 local settings={online=false,services={arxiv=true,zbmath=true},min=0.6,over=0.95}
 finish(generation.new({1},settings,review,{accept=0}))
-assert(wit.accepted(1,"publisher").id==accepted)
+assert(not wit.accepted(1,"publisher"))
+assert(wit.history(1,"publisher")[1].value=="Earlier publisher")
 assert(not wit.accepted(1,"series"))
 assert(not wit.accepted(1,"identifier:doi"))
 finish(generation.new({1},settings,review,{accept=0.95}))
-assert(wit.accepted(1,"publisher").id==accepted)
+assert(wit.accepted(1,"publisher").value=="New publisher")
 assert(not wit.accepted(1,"series"))
 assert(wit.accepted(1,"identifier:doi").score==0.96)
 local context=wit.context(review)
@@ -208,7 +210,7 @@ class Generation(unittest.TestCase):
     def test_cancellation_failures_cached_misses_and_manual_decisions(self):
         self.run_fixture(FAILURES)
 
-    def test_source_selection_preserves_old_choices_and_accept_threshold(self):
+    def test_source_selection_and_review_local_accept_threshold(self):
         self.run_fixture(SELECTIONS)
 
     def run_fixture(self, contents):

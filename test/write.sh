@@ -80,7 +80,7 @@ print("filter|" .. #bookman.ids("is:proposed"))
 print("accept|" .. tostring(wit.accept(id.title)))
 print("reject|" .. tostring(wit.reject(id.authors)))
 print("marked|" .. bookman.get(1).title .. "|" .. #wit.get(1,{deep=true}) .. "|" .. wit.get(1,{deep=true})[1].alts[1].decision)
--- another review of its own, which writing the first leaves as it is
+-- Another review is independent until a live write invalidates its selected field.
 local first = wit.current()
 local other = wit.new("other")
 wit.set(1, { { field = "title", value = "Another Title", source = "front" } })
@@ -89,14 +89,15 @@ wit.open(first)
 print("write|" .. table.concat({ wit.write() }, "|"))
 local b = bookman.get(1)
 print("decided|" .. b.title .. "|" .. b.author .. "|" .. #wit.get(1) .. "|" .. #bookman.ids("is:proposed"))
-print("other kept|" .. wit.get(1, { review = other })[1].alts[1].value)
+print("other cleared|" .. #wit.get(1, { review = other }))
 local r = q("journaldb", "SELECT store, field, proposal, source FROM journal WHERE batch = 1 AND field = 'authors'")[1]
 print("rejection|" .. r.store .. "|" .. r.field .. "|" .. tostring(r.proposal ~= nil) .. "|" .. r.source)
 wit.discard(other)
 print("discarded|" .. #wit.reviews() .. "|" .. #bookman.ids("is:proposed"))
 local rec = trust.records(1, 0.7, 0.95)
 print(("track|%.3f|%.3f"):format(rec.front.title, rec.front.authors))
--- an identifier's wit, accepted: added to the record's identifiers
+-- an identifier's wit, accepted in a new cycle: added to the record's identifiers
+wit.begin(first,{1},{identifiers=true})
 wit.set(1, { { field = "identifier:isbn", value = "9780387900407", source = "lex" } })
 wit.accept(wit.get(1)[1].alts[1].id)
 print("ident accept|" .. tostring(wit.write() ~= nil))
@@ -368,8 +369,8 @@ expect "rejecting a wit only marks it" "reject|true"
 expect "the marks are kept and the record is as it was" "marked|paper|2|reject"
 expect "a second review has its own proposals" "reviews|2|other|Another Title"
 expect "writing is one batch of what is marked" "write|1|2"
-expect "the record has the one, not the other, and the wits are gone" "decided|Topics in Additive Combinatorics|Unknown|0|1"
-expect "writing in one review leaves another's proposals" "other kept|Another Title"
+expect "the record has the one, not the other, and the wits are gone" "decided|Topics in Additive Combinatorics|Unknown|0|0"
+expect "writing clears another review's now-stale book by default" "other cleared|0"
 expect "a rejection changes nothing but is kept" "rejection|review|authors|true|front"
 expect "a discarded review's proposals go" "discarded|1|0"
 expect "a book removed" "removed|true|nil|0"

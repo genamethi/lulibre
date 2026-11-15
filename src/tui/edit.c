@@ -149,11 +149,104 @@ static void write_form(struct form *f, struct panel *p) {
   panel_close(p);
 }
 
+static void remember_entry(struct form *f, const char *field, const char *value) {
+  if (!strcmp(field, "identifiers")) {
+    for (const char *part = value; part && *part;) {
+      const char *end = strstr(part, ", ");
+      size_t len = end ? (size_t)(end - part) : strlen(part);
+      const char *colon = memchr(part, ':', len);
+      if (colon && colon > part) {
+        char *kind = xasprintf("identifier:%.*s", (int)(colon - part), part);
+        char *entry = xstrndup(colon + 1, len - (size_t)(colon + 1 - part));
+        remember_entry(f, kind, entry);
+        free(kind); free(entry);
+      }
+      part = end ? end + 2 : NULL;
+    }
+  }
+  sqlite3 *db = f->t->app->db.h;
+  union setting_value limit;
+  char *err = NULL;
+  if (settings_get(f->t->app->settings, "field_history_limit", &limit, &err)) {
+    tui_msg(f->t, 1, "%s", err); free(err); return;
+  }
+  if (limit.i < 0) { tui_msg(f->t, 1, "field_history_limit must be nonnegative"); return; }
+  sqlite3_stmt *add = NULL, *trim = NULL;
+  const char *insert = "INSERT OR IGNORE INTO wit.field_history(book,field,value,source) VALUES(?,?,?,'manual')";
+  const char *prune = "DELETE FROM wit.field_history WHERE book=? AND field=? AND id NOT IN"
+      " (SELECT id FROM wit.field_history WHERE book=? AND field=? ORDER BY id DESC LIMIT ?)";
+  int rc = sqlite3_exec(db, "BEGIN IMMEDIATE", NULL, NULL, NULL);
+  if (rc != SQLITE_OK) {
+    tui_msg(f->t, 1, "Could not save field history: %s", sqlite3_errmsg(db)); return;
+  }
+  rc = sqlite3_prepare_v2(db, insert, -1, &add, NULL);
+  if (rc == SQLITE_OK) rc = sqlite3_prepare_v2(db, prune, -1, &trim, NULL);
+  for (int i = 0; rc == SQLITE_OK && i < f->nbooks; i++) {
+    sqlite3_bind_int64(add, 1, f->books[i]);
+    sqlite3_bind_text(add, 2, field, -1, SQLITE_STATIC);
+    sqlite3_bind_text(add, 3, value, -1, SQLITE_STATIC);
+    rc = sqlite3_step(add) == SQLITE_DONE ? SQLITE_OK : sqlite3_errcode(db);
+    sqlite3_reset(add);
+    if (rc != SQLITE_OK) break;
+    sqlite3_bind_int64(trim, 1, f->books[i]);
+    sqlite3_bind_text(trim, 2, field, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(trim, 3, f->books[i]);
+    sqlite3_bind_text(trim, 4, field, -1, SQLITE_STATIC);
+    sqlite3_bind_int64(trim, 5, limit.i);
+    rc = sqlite3_step(trim) == SQLITE_DONE ? SQLITE_OK : sqlite3_errcode(db);
+    sqlite3_reset(trim);
+  }
+  sqlite3_finalize(add); sqlite3_finalize(trim);
+  if (rc == SQLITE_OK) rc = sqlite3_exec(db, "COMMIT", NULL, NULL, NULL);
+  if (rc != SQLITE_OK) {
+    tui_msg(f->t, 1, "Could not save field history: %s", sqlite3_errstr(rc));
+    sqlite3_exec(db, "ROLLBACK", NULL, NULL, NULL);
+  }
+}
+
+static void suggest_entries(struct form *f, const char *field) {
+  sqlite3 *db = f->t->app->db.h;
+  sqlite3_stmt *st = NULL;
+  const char *query =
+      "SELECT CASE WHEN field LIKE 'identifier:%' THEN substr(field,12)||':'||value ELSE value END,source"
+      " FROM wit.field_history WHERE book=?1 AND (field=?2 OR (?2='identifiers' AND field LIKE 'identifier:%'))"
+      " UNION SELECT CASE WHEN w.field LIKE 'identifier:%' THEN substr(w.field,12)||':'||COALESCE(w.edited,w.value)"
+      " ELSE COALESCE(w.edited,w.value) END,w.source||' [review '||COALESCE(w.origin_review,w.review)||']'"
+      " FROM wit.wits w JOIN wit.reviews r ON r.id=w.review WHERE w.book=?1 AND (w.field=?2 OR (?2='identifiers' AND w.field LIKE 'identifier:%'))"
+      " AND ((w.active AND NOT w.hidden AND COALESCE(w.decision,'')<>'reject')"
+      " OR EXISTS(SELECT 1 FROM wit.field_choices c WHERE c.candidate=w.id))";
+  if (sqlite3_prepare_v2(db, query, -1, &st, NULL) != SQLITE_OK) {
+    tui_msg(f->t, 1, "Could not read field suggestions: %s", sqlite3_errmsg(db)); return;
+  }
+  sqlite3_bind_int64(st, 1, f->books[0]);
+  sqlite3_bind_text(st, 2, field, -1, SQLITE_STATIC);
+  char **values = NULL, **details = NULL;
+  int n = 0, rc;
+  while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+    const char *value = (const char *)sqlite3_column_text(st, 0);
+    if (!value || !*value) continue;
+    values = xrealloc(values, (size_t)(n + 1) * sizeof *values);
+    details = xrealloc(details, (size_t)(n + 1) * sizeof *details);
+    values[n] = xstrdup(value);
+    const char *detail = (const char *)sqlite3_column_text(st, 1);
+    details[n++] = xstrdup(detail ? detail : "previous entry");
+  }
+  if (rc != SQLITE_DONE) tui_msg(f->t, 1, "Could not read field suggestions: %s", sqlite3_errmsg(db));
+  sqlite3_finalize(st);
+  tui_input_suggest(f->t, n, (const char *const *)values, (const char *const *)details, NULL);
+  for (int i = 0; i < n; i++) { free(values[i]); free(details[i]); }
+  free(values); free(details);
+}
+
 static void on_event(struct panel *p, const char *key, int row, const char *value, void *ud) {
   struct form *f = ud;
   if (!key) { /* closed */
     panel_unref(p);
     form_free(f);
+  } else if (!strcmp(key, "editing") && row >= 0 && row < NFIELDS) {
+    suggest_entries(f, field_names[row]);
+  } else if (!strcmp(key, "edit") && value && row >= 0 && row < NFIELDS) {
+    remember_entry(f, field_names[row], value);
   } else if (!strcmp(key, "write")) {
     write_form(f, p);
   }

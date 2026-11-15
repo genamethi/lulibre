@@ -34,3 +34,7 @@ default = { features = ["rocks", "pdf", "ocr", "datasets"], solve-group = "runti
 pdf = { features = ["pdf"], no-default-feature = true, solve-group = "runtime" }
 ocr = { features = ["ocr"], no-default-feature = true, solve-group = "runtime" }
 datasets = { features = ["datasets"], no-default-feature = true, solve-group = "runtime" }
+
+[dependencies]
+kaggle = ">=2.2.5,<3"
+six = ">=1.17.0,<2"

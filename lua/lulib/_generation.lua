@@ -218,7 +218,7 @@ function M.new(ids, settings, review, o)
       run.books[book] = { sources = {} }
     end
   end
-  wit.track_many(run.ids,review)
+  wit.begin(review, run.ids, run.settings.only)
   wit.filter_sources(review,run.settings.services)
   latest[review] = run
   wit.context(review, run.settings)

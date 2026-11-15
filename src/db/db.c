@@ -127,17 +127,8 @@ static const char custom_schema[] =
   " source TEXT, ts INTEGER, PRIMARY KEY(book, field, ord)) WITHOUT ROWID;"
   "CREATE INDEX IF NOT EXISTS custom.data_field ON data(field, value);";
 
-/* ---- wits: a value for a book's field, with the source that gave it,
- * waiting for review (lua/wit.lua). In a file of their own beside the
- * index ("<index>.wit.db"), attached as `wit` for the filter is:proposed;
- * wit writes it through a connection of its own. Per book and field, alt 1
- * is the first-ranked; agree and disagree name the sources that agree and
- * differ, comma-separated; start and stop, where in the file's text (its
- * txt) the value was found; review, the review it belongs to (wit.lua);
- * hidden, shown only by a deep review; decision holds rejection and edited
- * preserves legacy edits. field_choices owns the shared accepted reference
- * and revision; review_fields records generation baselines. Inactive candidates
- * retain their ids and values for references and the journal. op is a rewrite. ---- */
+/* Review proposals, decisions and bounded field history live beside the index.
+ * The index attaches this store for filters; Lua owns review operations. */
 static const char wit_schema[] =
   "PRAGMA wit.journal_mode=WAL;"
   "CREATE TABLE IF NOT EXISTS wit.reviews(id INTEGER PRIMARY KEY, name TEXT, opened INTEGER NOT NULL DEFAULT 0);"
@@ -190,8 +181,7 @@ static int wit_upgrade(struct db *db, char **err) {
       " LEFT JOIN wit.reviews r ON r.id=w.review WHERE w.decision='accept' AND w.id=("
       " SELECT w2.id FROM wit.wits w2 LEFT JOIN wit.reviews r2 ON r2.id=w2.review"
       " WHERE w2.book=w.book AND w2.field=w.field AND w2.decision='accept'"
-      " ORDER BY COALESCE(r2.opened,0) DESC,w2.id DESC LIMIT 1);"
-      "UPDATE wit.wits SET decision=NULL WHERE decision='accept';";
+      " ORDER BY COALESCE(r2.opened,0) DESC,w2.id DESC LIMIT 1);";
     if (db_exec(db, migration, err)) return -1;
   } else sqlite3_finalize(st);
   st = NULL;
@@ -205,8 +195,46 @@ static int wit_upgrade(struct db *db, char **err) {
       return -1;
   } else
     sqlite3_finalize(st);
+  st = NULL;
+  if (sqlite3_prepare_v2(db->h, "SELECT review FROM wit.field_choices LIMIT 0", -1, &st, NULL) != SQLITE_OK) {
+    const char *migration =
+      "CREATE TABLE IF NOT EXISTS wit.sequences(name TEXT PRIMARY KEY,value INTEGER);"
+      "INSERT OR IGNORE INTO wit.sequences VALUES('candidate',(SELECT COALESCE(MAX(id),0) FROM wit.wits));"
+      "INSERT OR IGNORE INTO wit.sequences VALUES('review',(SELECT MAX(n) FROM (SELECT COALESCE(MAX(id),0) n FROM wit.reviews"
+      " UNION ALL SELECT COALESCE(MAX(review),0) FROM wit.wits)));"
+      "INSERT OR IGNORE INTO wit.reviews(id,opened) SELECT DISTINCT review,0 FROM wit.wits WHERE active;"
+      "CREATE TABLE wit.field_history(id INTEGER PRIMARY KEY AUTOINCREMENT,book INTEGER,field TEXT,value TEXT,"
+      " source TEXT,review INTEGER,UNIQUE(book,field,value));"
+      "INSERT OR IGNORE INTO wit.field_history(book,field,value,source,review)"
+      " SELECT w.book,w.field,COALESCE(w.edited,w.value),w.source,w.review FROM wit.wits w"
+      " WHERE w.id IN (SELECT candidate FROM wit.field_choices) OR w.decision='accept' ORDER BY w.id;"
+      "DELETE FROM wit.field_history WHERE id NOT IN (SELECT id FROM wit.field_history h2"
+      " WHERE h2.book=field_history.book AND h2.field=field_history.field ORDER BY id DESC LIMIT 10);"
+      "ALTER TABLE wit.field_choices RENAME TO shared_choices;"
+      "CREATE TABLE wit.field_choices(review INTEGER,book INTEGER,field TEXT,candidate INTEGER,"
+      " revision INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(review,book,field));"
+      "INSERT OR IGNORE INTO wit.field_choices SELECT w.review,w.book,w.field,w.id,1 FROM wit.wits w"
+      " JOIN wit.reviews r ON r.id=w.review WHERE w.decision='accept';"
+      "INSERT OR REPLACE INTO wit.field_choices SELECT w.review,c.book,c.field,c.candidate,c.revision"
+      " FROM wit.shared_choices c JOIN wit.wits w ON w.id=c.candidate JOIN wit.reviews r ON r.id=w.review;"
+      "DROP TABLE wit.shared_choices;"
+      "UPDATE wit.wits SET decision=NULL WHERE decision='accept';"
+      "ALTER TABLE wit.wits ADD COLUMN origin_review INTEGER;"
+      "DELETE FROM wit.wits WHERE review NOT IN (SELECT id FROM wit.reviews);";
+    if (db_exec(db, migration, err)) return -1;
+  } else sqlite3_finalize(st);
+  st = NULL;
+  if (sqlite3_prepare_v2(db->h, "SELECT origin_candidate FROM wit.wits LIMIT 0", -1, &st, NULL) != SQLITE_OK) {
+    if (db_exec(db, "ALTER TABLE wit.wits ADD COLUMN origin_candidate INTEGER;", err)) return -1;
+  } else sqlite3_finalize(st);
   return db_exec(
       db,
+      "CREATE TABLE IF NOT EXISTS wit.review_guards(review INTEGER,book INTEGER,identifiers TEXT,"
+      " cleared INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(review,book));"
+      "CREATE TABLE IF NOT EXISTS wit.review_rejections(review INTEGER,candidate INTEGER,PRIMARY KEY(review,candidate));"
+      "CREATE TABLE IF NOT EXISTS wit.sequences(name TEXT PRIMARY KEY,value INTEGER);"
+      "INSERT OR IGNORE INTO wit.sequences VALUES('candidate',(SELECT COALESCE(MAX(id),0) FROM wit.wits));"
+      "INSERT OR IGNORE INTO wit.sequences VALUES('review',(SELECT COALESCE(MAX(id),0) FROM wit.reviews));"
       "CREATE TABLE IF NOT EXISTS wit.review_fields("
       " review INTEGER,book INTEGER,field TEXT,live TEXT,revision INTEGER NOT NULL DEFAULT 0,"
       " PRIMARY KEY(review,book,field));"
@@ -215,6 +243,8 @@ static int wit_upgrade(struct db *db, char **err) {
       "CREATE TABLE IF NOT EXISTS wit.review_roles(role TEXT PRIMARY KEY,review INTEGER NOT NULL);"
       "INSERT OR IGNORE INTO wit.reviews(id,opened) SELECT DISTINCT review,0 FROM wit.wits WHERE active;"
       "INSERT OR IGNORE INTO wit.review_fields(review,book,field) SELECT review,book,field FROM wit.wits WHERE active;"
+      "CREATE INDEX IF NOT EXISTS wit.field_choices_candidate ON field_choices(candidate);"
+      "CREATE INDEX IF NOT EXISTS wit.review_fields_book ON review_fields(book,review,field);"
       "CREATE INDEX IF NOT EXISTS wit.wits_active ON wits(review,book,active);"
       "CREATE INDEX IF NOT EXISTS wit.wits_field ON wits(book,field,active);",
       err);
