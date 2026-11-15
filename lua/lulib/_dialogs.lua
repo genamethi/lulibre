@@ -229,7 +229,7 @@ local function source_choices(settings)
       value=not settings.services or settings.services[name] or false,
       hint=is_local and ((not how.available or how.available()) and "ready: " or "unavailable: ")
         ..(family and datasets.state(datasets.get(family)) or "local source")
-        or "cached records; online requests require the online option"}
+        or "Use cached records; new requests need network access"}
   end
   return local_rows,online_rows,names
 end
@@ -269,22 +269,29 @@ function M.propose_review(selected)
           ("what is selected (%s)"):format(plural(#selected, "book")),
           ("everything the list shows (%d)"):format(#shown), "the whole library" } },
       } },
-      { title = "What is asked", items = {
-        { id = "online", kind = "check", label = "ask online services (arXiv, Crossref ...) for what is not yet kept", value = false },
-        { id = "titles", kind = "check", label = "  and Crossref by title, for books with no identifier", value = false },
+      { title = "Network requests", items = {
+        { id = "online", kind = "check", label = "Fetch missing records from selected online sources", value = false,
+          hint = "Off: use cached records only" },
+        { id = "titles", kind = "check", label = "Look up books without identifiers by title", value = false,
+          hint = "Uses selected title-search sources" },
       } },
       { title = "Local datasets", items = local_sources },
       { title = "Online sources", items = online_sources },
+      { title = "", items = {
+        { kind = "note", label = "Source selection controls cached records and new requests for this run." },
+        { kind = "note", label = "Files are still parsed when local datasets are unchecked." },
+        { kind = "note", label = "Existing accepted choices are kept, regardless of source or score." },
+      } },
       { title = "Which fields", items = fields },
       { title = "What is there already", items = {
-        { id = "over", kind = "choice", label = "a field that has a value", value = 1, choices = {
-          ("as the setting says (propose_over = %s)"):format(tostring(setman.get("propose_over"))),
-          "is left alone: only empty or junk fields", "is proposed over wherever a source differs" } },
+        { id = "over", kind = "choice", label = "New proposals for populated fields", value = 1, choices = {
+          ("Use propose_over (%g%% minimum score)"):format(100 * setman.get("propose_over")),
+          "Leave populated fields alone", "Use the minimum proposal score" } },
         { id = "fresh", kind = "check", label = "propose values already decided against too", value = false },
       } },
       { title = "Then, in review", items = {
-        { id = "accept", kind = "number", label = "mark accepted what is at or above (0: nothing), on empty fields", value = 0 },
-        { id = "floor", kind = "number", label = ("show nothing below (propose_min = %s)"):format(tostring(setman.get("propose_min"))), value = setman.get("propose_min") },
+        { id = "accept", kind = "number", label = "Auto-accept for empty fields (0 disables; 0.95 = 95%)", value = 0 },
+        { id = "floor", kind = "number", label = "Minimum displayed proposal score (0.6 = 60%)", value = setman.get("propose_min") },
       } },
       { title = "", items = {
         { id = "review", kind = "action", label = "Propose, then review" },
