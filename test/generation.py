@@ -158,12 +158,58 @@ print("local-first operation passed")
 '''
 
 
+SELECTIONS = r'''
+local generation, propose, wit = require "lulib._generation", require "lulib._propose", require "wit"
+local net, uv = require "net", require "luv"
+require("curl").req = function() error("network forbidden") end
+local old = wit.new("Earlier choices")
+wit.set(1, {{field="publisher",value="Earlier publisher",source="crossref",score=0.7}}, old)
+local accepted = wit.get(1,{review=old})[1].proposed.id
+wit.accept(accepted)
+wit.discard(old)
+net.keys = function() return {} end
+propose.propose = function(book, settings, review)
+  assert(settings.services.arxiv and settings.services.zbmath)
+  assert(not settings.services.crossref and not settings.online)
+  wit.set(book, {
+    {field="publisher",value="New publisher",source="zbmath",score=0.96},
+    {field="series",value="Below threshold",source="zbmath",score=0.94},
+    {field="identifier:doi",value="10.1000/fixture",source="arxiv",score=0.96},
+  }, review)
+end
+local function finish(run)
+  generation.start(run)
+  local deadline=uv.hrtime()+3e9
+  while not run.local_done or not run.sources_done do
+    assert(uv.hrtime()<deadline)
+    taskman.sleep(5)
+  end
+end
+local review=wit.new("Selected sources")
+local settings={online=false,services={arxiv=true,zbmath=true},min=0.6,over=0.95}
+finish(generation.new({1},settings,review,{accept=0}))
+assert(wit.accepted(1,"publisher").id==accepted)
+assert(not wit.accepted(1,"series"))
+assert(not wit.accepted(1,"identifier:doi"))
+finish(generation.new({1},settings,review,{accept=0.95}))
+assert(wit.accepted(1,"publisher").id==accepted)
+assert(not wit.accepted(1,"series"))
+assert(wit.accepted(1,"identifier:doi").score==0.96)
+local context=wit.context(review)
+assert(context.services.arxiv and context.services.zbmath and not context.services.crossref)
+print("local-first operation passed")
+'''
+
+
 class Generation(unittest.TestCase):
     def test_operation_scope_groups_sources_and_choices(self):
         self.run_fixture(SCRIPT)
 
     def test_cancellation_failures_cached_misses_and_manual_decisions(self):
         self.run_fixture(FAILURES)
+
+    def test_source_selection_preserves_old_choices_and_accept_threshold(self):
+        self.run_fixture(SELECTIONS)
 
     def run_fixture(self, contents):
         with tempfile.TemporaryDirectory(prefix='lulibre-generation-') as tmp:

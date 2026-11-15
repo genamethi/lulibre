@@ -6,6 +6,8 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Clarified proposal controls for network access, cached sources, display scores and automatic acceptance. Documented how earlier accepted choices persist across proposal runs.
+
 - Restored Review field completion from proposals, related books and library values. List fields complete individual items, and uncommon library values remain available.
 - Direct `:edit` writes target the focused panel book and preserve the shared accepted choice.
 - Added task names, parent ids, wait reasons, deadlines and recent results to `:tasks`. Inspection works while Lua is busy. Named tasks log their start and result; proposal phases and metadata workers identify their work.

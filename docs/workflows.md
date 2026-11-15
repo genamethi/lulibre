@@ -528,3 +528,24 @@ Article, chapter and preprint venues are not imported as book publishers or
 series. Crossref supplies publisher/series for whole-book record types;
 OpenAlex contributes a recognized publisher only for a book hosted outside a
 repository. Source provenance remains attached to every contribution.
+
+
+### Proposal source and score controls
+
+In `:propose -i`, **Fetch missing records from selected online sources** permits
+network requests. With this off, selected online sources can still contribute
+records already in the cache. Source checkboxes control both cached records and
+new requests. Local dataset checkboxes control dataset lookups; they do not
+disable parsing the books’ files or reading embedded metadata.
+
+`propose_min` is the minimum score for displaying a new proposal.
+`propose_over` is the minimum score for displaying a proposal over a populated
+field; its default is 0.95. Neither setting accepts proposals. The separate
+auto-accept control applies only to empty fields and defaults to 0 (disabled).
+
+Accepted choices belong to book fields and are shared across reviews. A new
+proposal run preserves those choices, including values from unselected sources
+or below the current score thresholds. Other reviews’ alternatives remain
+available when cycling choices. The Accepted column shows the shared decision;
+it does not establish that the current run accepted the value. Writing decisions
+with `w` includes these existing accepted choices.

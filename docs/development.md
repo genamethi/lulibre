@@ -130,6 +130,8 @@ worker cleanup across `:restart-scripts`.
 canned sources: work independent of review loading, one dataset scan per captured
 scope, covered identifiers avoiding online requests, preserved candidate ids and
 decisions, captured choices/destinations, cancellation, failures and cached misses.
+It also checks that source selection preserves earlier accepted choices, automatic
+acceptance is off by default, and an enabled threshold applies only to new choices.
 The C unit suite covers legacy and extended Alt modifiers, shifted Alt case
 and legacy Ctrl/Shift+Tab input. External processes and network requests are
 forbidden. `test/review_loading.py`
