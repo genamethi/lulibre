@@ -323,6 +323,14 @@ cmdman.create("stalewritefixture", function()
     wit.accept(wit.get(book,{review=review})[1].proposed.id)
     sql.run(db,"UPDATE books SET title=title||' changed' WHERE id=?",book)
   end
+  -- Change the second book during the first real confirmation.
+  local input = uiman.input
+  uiman.input=function(opts)
+    local answer=input(opts)
+    uiman.input=input
+    sql.run(db,"UPDATE books SET title=title||' again' WHERE id=2")
+    return answer
+  end
   store.apply=function(changes)
     local ids={};for _, change in ipairs(changes) do ids[#ids+1]=change.book end
     table.sort(ids);note("stale batch written|"..table.concat(ids,","));return 903
@@ -613,6 +621,10 @@ keys("w",0.4)
 stale_picker_shown = b"2 stale decisions in 2 books" in terminal
 keys("\x0e\r",0.3)
 keys("y\r",0.5)
+stale_write_refused = b"fresh confirmation" in terminal
+keys("w",0.4)
+keys("\x0e\r",0.3)
+keys("y\r",0.5)
 keys("q",0.3)
 keys("`",0.3)
 keys(":focus j\r",0.3)
@@ -777,7 +789,7 @@ check("uiman.input lets go of on_change once answered", "on_change let go|true" 
 check("a task's pick cancelled late leaves the picker that took its place open",
       "after" in got and "typed" not in got)
 check("Library console commands cannot mutate the list behind the console", "console ownership|\n" in got)
-check("stale batch picker writes all stale books after confirmation", stale_picker_shown and "stale batch written|1,2" in got)
+check("stale batch picker writes all stale books after confirmation", stale_picker_shown and stale_write_refused and got.count("stale batch written|1,2") == 1)
 check("native list completion retains the preceding item and remove operator", "native tags|+kept, -math.number-theory.additive" in got)
 check("native scalar completion finds a library value beyond the first page without accepting it",
       "native publisher|Z Library Press|nil" in got)

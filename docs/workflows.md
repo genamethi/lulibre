@@ -312,6 +312,11 @@ and books and shows the first affected decision:
 | Skip these | Retain the books and abort all pending writes. |
 | Cancel | Abort without writing or clearing books. |
 
+If a selected live value changes again before submission, start the write again
+to confirm the updated batch. A clear skips a book whose reviewed proposal
+disappeared while confirmation or another book’s write was pending. A book
+removed and added back keeps its new proposals and decisions.
+
 In the Library edit form, Tab takes the highlighted field suggestion. Authors,
 tags, publishers and series also offer values from related books and the library.
 When editing a list, Tab completes the last item and keeps earlier items and

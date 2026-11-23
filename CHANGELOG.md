@@ -4,6 +4,7 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 ## In development
 
+- Review rechecks selected live values before submitting an approved stale write. Pending clears preserve books removed and added back during confirmation or writing.
 - Library field completion offers related-book and library values. Completing a list item preserves preceding items and add/remove operators.
 - Review refreshes rebuild the books affected by a proposal or record change and send changed row ranges to the panel.
 - Fixed a pager diagnostic that corrupted the tab bar under UBSan.

@@ -378,9 +378,9 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `wit.remember_many(changes)` | cache a batch of submitted manual values in one transaction; removed list items are excluded |
 | `wit.suggestions(book, field)` | explicit editing choices from history, active proposals and pending review entries |
 | `wit.begin(review, books, only)` / `wit.capture(review, book, only)` | begin explicit generation / capture selected-field and identifier baselines before waiting |
-| `wit.available(review, book)` / `wit.clear_books(review, books)` | check whether late results may contribute / remove books and block late results |
+| `wit.available(review, book)` / `wit.clear_books(review, books [, candidates])` | check whether late results may contribute / remove books and block late results. An optional map of book IDs to candidate IDs limits clearing to books that still own the candidate. Returns the number cleared |
 | `wit.refresh(review [, books])` | apply automatic stale-book removal; returns removed book ids |
-| `wit.stale(snapshot)` | group stale pending decisions by book before confirming a write |
+| `wit.stale(snapshot)` | group stale pending decisions by book before confirming a write. For each approved group, set `snapshot.allow_stale[group.book]` to the returned `group.live` token before passing the snapshot to `wit.write` |
 | `wit.context(review [, settings])` | read or replace captured generation choices as a detached table |
 | `lulib._propose.changed(review)` | regenerate only changed fields using captured choices; returns count or nil and reason if choices are unavailable |
 | `wit.prune([review])` | drops the proposals whose value the record now holds |
