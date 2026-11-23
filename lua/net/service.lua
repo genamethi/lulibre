@@ -62,22 +62,34 @@ end
 local db, cache_path
 local memory_owners = {}
 
+local function initialize(conn)
+  -- The WAL mode change can return BUSY immediately, bypassing SQLite's
+  -- busy handler when another first opener still holds a read lock.
+  local deadline = uv.hrtime() + 5e9
+  repeat
+    local rc = conn:exec("PRAGMA journal_mode=WAL;")
+    if rc == sqlite3.OK then break end
+    if (rc ~= sqlite3.BUSY and rc ~= sqlite3.LOCKED) or uv.hrtime() >= deadline then return rc end
+    uv.sleep(10)
+  until false
+  return conn:exec("CREATE TABLE IF NOT EXISTS answers(service TEXT NOT NULL, key TEXT NOT NULL, answer TEXT,"
+    .. " ts INTEGER, PRIMARY KEY(service, key)) WITHOUT ROWID;"
+    .. "CREATE TABLE IF NOT EXISTS service_limits(name TEXT PRIMARY KEY, next_at REAL NOT NULL DEFAULT 0,"
+    .. " held_until REAL NOT NULL DEFAULT 0) WITHOUT ROWID;")
+end
+
 -- a statement on the file, opened (and the file made) on first use
 local function run(query, ...)
   if not db then
     local path = setman.get("path.netdb")
-    db = sql.open(path)
-    local rc = db:exec("PRAGMA journal_mode=WAL;"
-            .. "CREATE TABLE IF NOT EXISTS answers(service TEXT NOT NULL, key TEXT NOT NULL, answer TEXT,"
-            .. " ts INTEGER, PRIMARY KEY(service, key)) WITHOUT ROWID;"
-            .. "CREATE TABLE IF NOT EXISTS service_limits(name TEXT PRIMARY KEY, next_at REAL NOT NULL DEFAULT 0,"
-            .. " held_until REAL NOT NULL DEFAULT 0) WITHOUT ROWID;")
-    if rc ~= sqlite3.OK then
-      local why = db:errmsg()
-      db:close(); db = nil
+    local conn = sql.open(path)
+    if initialize(conn) ~= sqlite3.OK then
+      local why = conn:errmsg()
+      conn:close()
       error("cannot initialize the service cache: " .. why, 0)
     end
     cache_path = path == ":memory:" and path or assert(uv.fs_realpath(path))
+    db = conn
   end
   return sql.run(db, query, ...)
 end

@@ -120,8 +120,9 @@ Fetch operations are mocked and external process/network calls are forbidden
 by the fixture. The test uses temporary XDG/config paths and requires no downloads.
 
 `test/service_limits.py` uses canned callbacks and private caches to check
-persistent holds/pacing, HTTP-date Retry-After, simultaneous first opens,
-cross-process serialization and independent groups, cache rechecks, killed
+persistent holds/pacing, HTTP-date Retry-After, simultaneous first opens, WAL
+initialization under contention, cross-process serialization and independent
+groups, cache rechecks, killed
 processes, cancelled workers and failure-versus-missing cache entries. No real
 service is contacted. `test/screens.py` also checks requested pauses and active
 worker cleanup across `:restart-scripts`.
