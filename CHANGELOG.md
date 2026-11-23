@@ -6,6 +6,7 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 **0.4.0-pre-alpha**
 
+- Review rechecks selected live values before submitting an approved stale write. Pending clears preserve books removed and added back during confirmation or writing.
 - Made review acceptance independent. Other reviews supply explicit alternatives without populating empty proposal fields or inheriting decisions. Writes submit only the current review's decisions.
 - Added selected-field and identifier stale-book clearing, both enabled by default, and book-level stale write/clear choices across a pending batch. Cleared and completed books reject late results.
 - Added configurable FIFO history of accepted and manual values per book and field, including native edit completion. Discarding reviews deletes proposals while preserving bounded acceptance history.

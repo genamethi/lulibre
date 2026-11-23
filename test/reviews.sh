@@ -180,6 +180,30 @@ local clear=stale_pair();calls=0
 uiman.pick=function(items) calls=calls+1;return items[4],4 end
 store.apply=function() error("cleared books submitted") end
 assert(review.write({review=clear}));eq(calls,1);eq(#wit.scope(clear),0)
+-- Write all covers the live values at the picker, including the other books.
+local changed=stale_pair()
+uiman.pick=function(items) return items[2],2 end
+uiman.input=function()
+  sql.run(index,"UPDATE books SET title='Changed again' WHERE id=2")
+  return "y"
+end
+store.apply=function() error("changed book submitted") end
+done,err=review.write({review=changed})
+assert(not done and err:find("confirmation"));eq(#wit.scope(changed),2)
+uiman.input=function() return "y" end
+store.apply=function(changes) eq(#changes,2);return 73 end
+assert(review.write({review=changed}))
+-- A clear chosen for the first book must not remove its replacement membership.
+local replaced=stale_pair();calls=0
+uiman.pick=function(items) calls=calls+1;local n=calls==1 and 3 or 1;return items[n],n end
+store.apply=function(changes)
+  eq(#changes,1);eq(changes[1].book,2)
+  wit.clear_books(replaced,{1});wit.begin(replaced,{1},{title=true})
+  wit.manual(replaced,1,"title","Replacement decision")
+  return 74
+end
+assert(review.write({review=replaced}))
+eq(wit.accepted(1,"title",replaced).value,"Replacement decision")
 uiman.input,uiman.pick=input,pick
 sql.run(index,"UPDATE books SET title=? WHERE id=1",title)
 sql.run(index,"UPDATE books SET title=? WHERE id=2",title2)
