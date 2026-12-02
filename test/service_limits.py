@@ -178,6 +178,26 @@ class Limits(unittest.TestCase):
         self.finish(a); self.finish(b)
         self.assertEqual([e["event"] for e in self.events()], ["start", "end", "start", "end"])
 
+    def test_first_open_waits_for_readers_before_enabling_wal(self):
+        self.cache.parent.mkdir()
+        with sqlite3.connect(self.cache) as db:
+            db.execute("CREATE TABLE preexisting (id INTEGER)")
+            db.execute("BEGIN")
+            db.execute("SELECT * FROM sqlite_schema").fetchall()
+            a = self.start(LIMIT_ID="a")
+            b = self.start(KEY="two", LIMIT_ID="b")
+            # In rollback mode a reader can prevent the journal-mode change.
+            # Before releasing it, neither process should fail or start a request.
+            time.sleep(0.15)
+            self.assertEqual(self.events(), [])
+            self.assertIsNone(a.poll())
+            self.assertIsNone(b.poll())
+        self.assertEqual(self.finish(a)["answer"], "answer:one")
+        self.assertEqual(self.finish(b)["answer"], "answer:two")
+        self.assertEqual([e["event"] for e in self.events()], ["start", "end", "start", "end"])
+        with sqlite3.connect(self.cache) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+
     def test_different_groups_can_run_and_write_cache_independently(self):
         a = self.start(DELAY_MS="400", LIMIT_ID="a", RATE_GROUP="first")
         self.wait_started("a")

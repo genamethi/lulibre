@@ -4,8 +4,9 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 ## 0.4.0
 
-**0.4.0-pre-alpha**
+**0.4.0-alpha.2**
 
+- Review rechecks selected live values before submitting an approved stale write. Pending clears preserve books removed and added back during confirmation or writing.
 - Made review acceptance independent. Other reviews supply explicit alternatives without populating empty proposal fields or inheriting decisions. Writes submit only the current review's decisions.
 - Added selected-field and identifier stale-book clearing, both enabled by default, and book-level stale write/clear choices across a pending batch. Cleared and completed books reject late results.
 - Added configurable FIFO history of accepted and manual values per book and field, including native edit completion. Discarding reviews deletes proposals while preserving bounded acceptance history.
@@ -44,6 +45,7 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 - Restored Crossref DOI and Open Library requests in batches of up to 20 identifiers, with separate cache records for each key. Crossref DOIs containing commas or whitespace use the single-record endpoint directly; incomplete or inconsistent batch replies are rejected without fallback requests.
 - Validated JSON metadata replies before caching them. Broken Crossref title and zbMATH responses no longer become missing records, and mismatched identities, invalid envelopes and unreadable records remain retryable failures. Genuine missing-record responses and provider pauses retain their existing behavior.
 
+- Fixed concurrent first opens of the metadata cache by retrying SQLite lock contention while enabling WAL.
 - Persisted service pacing and requested pauses across process/script restarts, including HTTP-date Retry-After. Processes sharing a cache coordinate requests by rate group; Crossref DOI and title paths share a group. Waiting requests recheck cached answers before sending.
 - Fixed service-worker cancellation and setup failures stranding queued callers, and a new request replacing a failed result before older callers resumed. Invalid callback result maps and empty answer strings are rejected without caching them as missing records.
 
@@ -66,7 +68,7 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 - Fixed review selection and viewport movement when proposal rows arrive. Panel actions identify the displayed item and content; refreshes no longer evict queued actions. Evidence reads run separately and obsolete answers are discarded.
 - Fixed cycling alternatives losing the chosen value after reranking, and accepting an edited alternative clearing the edit.
 
-\* 0.4.0-pre-alpha includes every change made for 0.3.0, which was not released.
+\* 0.4.0-alpha.2 includes every change made for 0.3.0, which was not released.
 
 - Added saved reviews. A review keeps its own proposals and marks, and can be named, reopened, discarded and added to. `a`, `e` and `r` only mark; `w` writes what is marked as one batch; `:review deep` shows what a review otherwise hides.
 - Changed `:propose` to keep what it works out from a file, so a new online answer or a changed setting only ranks again. Each value is scored on its own, and review names the reading it came from.
