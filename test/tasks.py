@@ -5,7 +5,7 @@ wherever they loop, and not in the way of quitting.
 
 Starts BIN on a pseudo-terminal with a library of its own (test/mklib.sh),
 types the commands below, and reads what happened from its log file."""
-import fcntl, os, pty, select, shutil, struct, subprocess, sys, tempfile, termios, time
+import fcntl, os, pty, re, select, shutil, struct, subprocess, sys, tempfile, termios, time
 
 bin_ = os.path.abspath(sys.argv[1])
 here = os.path.dirname(os.path.abspath(__file__))
@@ -62,10 +62,18 @@ at=len(terminal)
 line(':tasks history',0.4)
 history_shown=b'Diagnostic fixture' in terminal[at:] and b'cancelled' in terminal[at:]
 os.write(fd,b'q');pump(0.3)
+watchdog_reported=False
 busy_shown=False
 for n, loop in enumerate(LOOPS, 1):
-    line(":lua " + loop, 2.5 if n == 1 else 0.5)
+    line(":lua " + loop, 0.5)
     if n==1:
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            with open(log, errors="replace") as stream:
+                if re.search(r"has run (?:[2-9]|[1-9][0-9]+)\.\d s without waiting", stream.read()):
+                    watchdog_reported = True
+                    break
+            pump(0.05)
         at=len(terminal)
         line(':tasks',0.3)
         busy_shown=b'running' in terminal[at:] and b':lua' in terminal[at:]
@@ -100,11 +108,11 @@ def check(what, ok):
 check("task snapshot shows named waits and their reasons",waiting_shown)
 check("task history retains cancelled outcomes",history_shown)
 check("task inspection remains available while Lua is busy",busy_shown)
-check("a task that runs 2 s without waiting is reported", "has run 2." in text)
-check("and :cancel stops it", "after 1" in text)
-check("one that loops inside pcall", "after 2" in text)
-check("one that loops in a coroutine it resumed", "after 3" in text)
-check("and inside pcall(coroutine.resume)", "after 4" in text)
+check("a task that runs 2 s without waiting is reported", watchdog_reported)
+check("and :cancel stops it", "info  after 1" in text)
+check("one that loops inside pcall", "info  after 2" in text)
+check("one that loops in a coroutine it resumed", "info  after 3" in text)
+check("and inside pcall(coroutine.resume)", "info  after 4" in text)
 check("quitting while one runs ends lulibre at once, with status 0", status == 0)
 if fails:
     print(text)

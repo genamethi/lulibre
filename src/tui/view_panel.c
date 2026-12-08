@@ -57,12 +57,14 @@ struct panel {
   int of_screen; /* a view of that screen's place beside its main panel, or -1 */
 };
 
+static void free_row(struct prow *r) {
+  for (int c = 0; c < r->ncells; c++) free(r->cells[c]);
+  free(r->cells);
+  free(r->key);
+}
+
 static void free_rows(struct panel *p) {
-  for (int i = 0; i < p->nrows; i++) {
-    for (int c = 0; c < p->rows[i].ncells; c++) free(p->rows[i].cells[c]);
-    free(p->rows[i].cells);
-    free(p->rows[i].key);
-  }
+  for (int i = 0; i < p->nrows; i++) free_row(&p->rows[i]);
   p->nrows = 0;
 }
 
@@ -419,6 +421,23 @@ static void fill_row(struct prow *r, int ncells, const char *const *cells, sqlit
 void panel_add_row(struct panel *p, int ncells, const char *const *cells, sqlite3_int64 id,
                    int style) {
   fill_row(new_row(p), ncells, cells, id, style);
+}
+
+int panel_row_count(const struct panel *p) { return p->nrows; }
+
+/* Move newly appended rows into a replaced range, retaining the unchanged
+ * row allocations on both sides. The caller has validated the range. */
+void panel_splice_appended(struct panel *p, int first, int remove, int old) {
+  int added = p->nrows - old;
+  if (!remove && !added) return;
+  struct prow *insert = added ? xmalloc((size_t)added * sizeof *insert) : NULL;
+  if (added) memcpy(insert, p->rows + old, (size_t)added * sizeof *insert);
+  for (int i = first; i < first + remove; i++) free_row(&p->rows[i]);
+  memmove(p->rows + first + added, p->rows + first + remove, (size_t)(old-first-remove) * sizeof *p->rows);
+  if (added) memcpy(p->rows + first, insert, (size_t)added * sizeof *insert);
+  free(insert);
+  p->nrows -= remove;
+  tui_dirty(p->t);
 }
 
 int panel_cursor(const struct panel *p) {

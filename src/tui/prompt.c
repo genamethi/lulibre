@@ -29,6 +29,14 @@ void suggest_clear(struct tui *t) {
 static size_t segment_start(const struct tui *t) {
   const char *text = t->line.text.s ? t->line.text.s : "";
   size_t start = 0;
+  const char *first = text + strspn(text, " ");
+  if (t->sugg_list_edit && (*first == '+' || *first == '-')) {
+    const char *last = strrchr(first, ',');
+    const char *item = last ? last + 1 : first;
+    item += strspn(item, " ");
+    if (*item == '+' || *item == '-') item++;
+    return (size_t)(item - text) + strspn(item, " ");
+  }
   if (t->sugg_sep && *t->sugg_sep) {
     /* accept the separator with or without its surrounding spaces */
     sbuf core = SBUF_INIT;
@@ -258,6 +266,7 @@ void tui_prompt(struct tui *t, enum prompt_kind kind, const char *initial) {
   suggest_clear(t);
   free(t->comp_ctx);
   t->comp_ctx = NULL;
+  t->sugg_list_edit = 0;
   free(t->hist_prefix);
   t->hist_prefix = NULL;
   t->hist_pos = hist_of(kind) >= 0 ? t->hist[hist_of(kind)].n : 0;

@@ -79,6 +79,15 @@ cmdman.create("demoupdate", function()
   note("stable cursor|" .. p:cursor())
   local _, _, _, displayed = p:wait()
   note("stable key|" .. tostring(displayed.key))
+  p:update { ranges={{ first=1, remove=1, rows={} }} }
+  local _, _, _, removed = p:wait()
+  note("splice remove|"..p:cursor().."|"..removed.key)
+  p:update { ranges={{ first=20, remove=1, rows={{"changed",key="item:20",revision=2}} }} }
+  local _, _, _, changed = p:wait()
+  note("splice revision|"..changed.key.."|"..changed.revision)
+  p:update { ranges={{ first=1, remove=0, rows={{"returned",key="new",revision=2}} }} }
+  local _, _, _, inserted = p:wait()
+  note("splice insert|"..p:cursor().."|"..inserted.key)
   for i = 1, 40 do p:send("take", i) p:send("<Refresh>") end
   local n = 0
   for i = 1, 41 do
@@ -186,12 +195,18 @@ cmdman.create("completionfixture",function()
   local wit=require "wit"
   local previous=wit.current()
   local id=wit.new("Completion fixture")
+  local sql,sqlite=require "sql",require "lsqlite3"
+  local index=sql.open(setman.get("path.indexdb"),sqlite.OPEN_READWRITE)
+  local old=wit.now(1,"publisher")
+  sql.run(index,"UPDATE books SET publisher='Z Library Press' WHERE id=1")
+  for i=1,12 do wit.remember(2,"publisher","Fixture publisher "..i) end
   wit.set(2,{{field="title",value="Completion Proposal",source="fixture"}},id)
   local store = require "store"
   local calibre = store.calibre
   store.calibre = function(book, fields) note("live edit|" .. book .. "|" .. tostring(fields.title)); return true end
   require("lulib._review").open({2},{review=id})
   store.calibre = calibre
+  sql.run(index,"UPDATE books SET publisher=? WHERE id=1",old);index:close()
   local accepted = wit.accepted(2, "title")
   if accepted then wit.unmark(accepted.id) end
   wit.discard(id);wit.open(previous)
@@ -445,6 +460,14 @@ keys("\x15Completion\t\r",0.3)
 keys("\r",0.3)
 keys("\x15Live edit from Review\r",0.3)
 keys(":lua local h=require('wit').history(2,'title'); note('native history|'..h[#h].value)\r",0.3)
+keys("jj\r",0.3)
+keys("\x15+kept, -math.num\t\r",0.3)
+keys(":lua local h=require('wit').history(2,'tags'); note('native tags|'..h[#h].value)\r",0.3)
+keys("x",0.2)
+keys("jjj\r",0.3)
+keys("\x15Z Library\t\r",0.3)
+keys(":lua local w=require('wit');local h=w.history(2,'publisher'); note('native publisher|'..h[#h].value..'|'..tostring(w.accepted(2,'publisher')))\r",0.3)
+keys("x",0.2)
 keys("w",0.8)
 keys(":lua note('accepted after live edit|'..require('wit').accepted(2,'title').value)\r",0.3)
 keys("q",0.4)
@@ -675,6 +698,8 @@ def check(what, ok):
     fails += not ok
 
 
+check("row splices preserve the selected key and deliver its current revision",
+      "splice remove|20|item:20" in got and "splice revision|item:20|2" in got and "splice insert|21|item:20" in got)
 check("a delivered row update preserves selection by key", "stable cursor|21" in got and "stable key|item:20" in got)
 check("refresh traffic cannot evict queued actions", "queued actions|40" in got)
 check("evidence reads do not block panel actions", "during evidence|second" in got and "evidence start|first" in got
@@ -753,6 +778,9 @@ check("a task's pick cancelled late leaves the picker that took its place open",
       "after" in got and "typed" not in got)
 check("Library console commands cannot mutate the list behind the console", "console ownership|\n" in got)
 check("stale batch picker writes all stale books after confirmation", stale_picker_shown and "stale batch written|1,2" in got)
+check("native list completion retains the preceding item and remove operator", "native tags|+kept, -math.number-theory.additive" in got)
+check("native scalar completion finds a library value beyond the first page without accepting it",
+      "native publisher|Z Library Press|nil" in got)
 check("native edit records manual entries before writing", "native history|Live edit from Review" in got)
 check("review does not inherit another review's acceptance", "shared columns|Shared Beta|live" in got)
 check("f only displays this review's contribution; a accepts it", "shared accepted|live\nshared accepted|Shared Beta" in got)

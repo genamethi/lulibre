@@ -124,42 +124,54 @@ end
 function M.list(o)
   local items, bykey, versions = {}, {}, {}
   local sequence = 0
+  local rendered = setmetatable({}, { __mode = "k" })
   local function rows()
     local out, nextkeys, nextversions, occurrences = {}, {}, {}, {}
     for i, item in ipairs(items) do
-      local source = o.row and o.row(item) or type(item) == "table" and item or { tostring(item) }
-      local row = {}
-      for k, v in pairs(source) do row[k] = v end
-      local key = o.key and o.key(item) or row.key or type(item) == "table" and item.key
-      if not key then
-        if type(item) ~= "table" then
-          local value = tostring(item)
-          occurrences[value] = (occurrences[value] or 0) + 1
-          key = "value:" .. #value .. ":" .. value .. ":" .. occurrences[value]
-        else key = "row:" .. i end
+      local cached = o.refresh_items and rendered[item]
+      local version = cached and versions[cached.key]
+      if not version or version.revision ~= cached.revision then cached = nil end
+      if cached then
+        assert(not nextkeys[cached.key], "duplicate list item key: " .. cached.key)
+        nextkeys[cached.key] = { item = item, row = i, revision = cached.revision }
+        nextversions[cached.key] = versions[cached.key]
+        out[i] = cached
+      else
+        local source = o.row and o.row(item) or type(item) == "table" and item or { tostring(item) }
+        local row = {}
+        for k, v in pairs(source) do row[k] = v end
+        local key = o.key and o.key(item) or row.key or type(item) == "table" and item.key
+        if not key then
+          if type(item) ~= "table" then
+            local value = tostring(item)
+            occurrences[value] = (occurrences[value] or 0) + 1
+            key = "value:" .. #value .. ":" .. value .. ":" .. occurrences[value]
+          else key = "row:" .. i end
+        end
+        assert(type(key) == "string" and not key:find("%z"), "a list item key must be a string without zero bytes")
+        assert(not nextkeys[key], "duplicate list item key: " .. key)
+        -- Display changes invalidate an action; callers also describe semantic
+        -- changes that aren't visible in a cell (for example a proposal's span).
+        local parts = {}
+        local function part(v)
+          local value = tostring(v)
+          parts[#parts + 1] = #value .. ":" .. value
+        end
+        for _, cell in ipairs(row) do part(cell) end
+        part(row.style) part(row.id)
+        if o.revision then part(o.revision(item)) end
+        local content = table.concat(parts, "|")
+        local previous = versions[key]
+        if not previous or previous.content ~= content then
+          sequence = sequence + 1
+          previous = { content = content, revision = sequence }
+        end
+        row.key, row.revision = key, previous.revision
+        nextversions[key] = previous
+        nextkeys[key] = { item = item, row = i, revision = row.revision }
+        out[i] = row
+        if o.refresh_items then rendered[item] = row end
       end
-      assert(type(key) == "string" and not key:find("%z"), "a list item key must be a string without zero bytes")
-      assert(not nextkeys[key], "duplicate list item key: " .. key)
-      -- Display changes invalidate an action; callers also describe semantic
-      -- changes that aren't visible in a cell (for example a proposal's span).
-      local parts = {}
-      local function part(v)
-        local value = tostring(v)
-        parts[#parts + 1] = #value .. ":" .. value
-      end
-      for _, cell in ipairs(row) do part(cell) end
-      part(row.style) part(row.id)
-      if o.revision then part(o.revision(item)) end
-      local content = table.concat(parts, "|")
-      local previous = versions[key]
-      if not previous or previous.content ~= content then
-        sequence = sequence + 1
-        previous = { content = content, revision = sequence }
-      end
-      row.key, row.revision = key, previous.revision
-      nextversions[key] = previous
-      nextkeys[key] = { item = item, row = i, revision = row.revision }
-      out[i] = row
     end
     bykey, versions = nextkeys, nextversions
     return out
@@ -216,10 +228,35 @@ function M.list(o)
       worker = nil
     end)
   end
+  local published = initial
   local function publish(display)
     local key = o.cursor and o.cursor()
-    p:update { rows = display, title = type(title) == "function" and title() or title, detail = band,
+    local update = { rows = display, title = type(title) == "function" and title() or title, detail = band,
       cursor = key and bykey[key] and key or nil, status = o.status and o.status() or nil }
+    if o.refresh_items then
+      update.rows, update.ranges = nil, {}
+      local positions = {}
+      for i, row in ipairs(published) do positions[row.key] = i end
+      local old, new = 1, 1
+      local function gap(before_old, before_new)
+        if old == before_old and new == before_new then return end
+        local range = { first = old, remove = before_old - old, rows = {} }
+        for i = new, before_new - 1 do range.rows[#range.rows + 1] = display[i] end
+        update.ranges[#update.ranges + 1] = range
+      end
+      -- Keep unchanged rows in their original order. A moved row outside
+      -- that order is represented by an insertion and a removal.
+      for i, row in ipairs(display) do
+        local pos = positions[row.key]
+        if pos and pos >= old and published[pos].revision == row.revision then
+          gap(pos, i)
+          old, new = pos + 1, i + 1
+        end
+      end
+      gap(#published + 1, #display + 1)
+    end
+    published = display
+    p:update(update)
   end
   for k, v in pairs(o.refresh or {}) do
     local kind, fn = k, v
@@ -239,7 +276,7 @@ function M.list(o)
     if action == "<Move>" or action == "<Update>" then
       if current then
         if o.on_select and o.on_select(entry.item, entry.row, displayed) then
-          items = get("read")(o.items)
+          items = get("read")(o.refresh_items or o.items)
           publish(rows())
         end
         about(entry, displayed.key)
@@ -250,14 +287,14 @@ function M.list(o)
         -- A background task may have replaced proposals before its refresh
         -- notification reaches this waiter. Resolve against authoritative
         -- items now, so a reused proposal id cannot redirect the action.
-        items = get("read")(o.items)
+        items = o.validate_items and o.validate_items(entry and entry.item) or get("read")(o.items)
         rows()
         entry = displayed and displayed.key and bykey[displayed.key]
         current = entry and entry.revision == displayed.revision
         if current then get("act")(fn, entry.item, entry.row, value)
         else uiman.notify("The displayed row changed. Choose the row again before acting.", "warn") end
       end
-      items = get("read")(o.items)
+      items = get("read")(action == "<Refresh>" and o.refresh_items or o.items)
       publish(rows())
     end
   end

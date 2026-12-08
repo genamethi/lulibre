@@ -326,7 +326,8 @@ static void set_fields(lua_State *L, struct panel *p, int idx) {
   }
 }
 
-static void set_rows(lua_State *L, struct panel *p, int idx) {
+static void read_rows(lua_State *L, struct panel *p, int idx, int append) {
+  int offset = append ? panel_row_count(p) : 0;
   idx = lua_absindex(L, idx);
   if (panel_form(p)) {
     int top = lua_gettop(L);
@@ -334,7 +335,7 @@ static void set_rows(lua_State *L, struct panel *p, int idx) {
     lua_settop(L, top);
   } else {
     luaL_checkstack(L, 80, "panel row");
-    panel_clear_rows(p);
+    if (!append) panel_clear_rows(p);
     lua_Integer n = (lua_Integer)lua_rawlen(L, idx);
     for (lua_Integer i = 1; i <= n; i++) {
       lua_rawgeti(L, idx, i);
@@ -366,12 +367,14 @@ static void set_rows(lua_State *L, struct panel *p, int idx) {
       const char *key = lua_isnil(L, -1) ? NULL : luaL_checklstring(L, -1, &len);
       if (key && strlen(key) != len) return (void)luaL_error(L, "a panel row key cannot contain a zero byte");
       lua_getfield(L, -2, "revision");
-      panel_row_identity(p, (int)i - 1, key, luaL_optinteger(L, -1, 0));
+      panel_row_identity(p, offset + (int)i - 1, key, luaL_optinteger(L, -1, 0));
       lua_pop(L, 2);
     }
     lua_pop(L, 1);
   }
 }
+
+static void set_rows(lua_State *L, struct panel *p, int idx) { read_rows(L, p, idx, 0); }
 
 /* a list of key names at idx -> the keys the script calls its own */
 static void set_tabs(lua_State *L, struct panel *p, int idx, int current) {
@@ -603,6 +606,43 @@ static int m_rows_ui(lua_State *L) {
 }
 SEND(m_rows)
 
+/* Check all edit ranges against the original list before changing any row. */
+static void check_ranges(lua_State *L, struct panel *p, int idx) {
+  idx = lua_absindex(L, idx);
+  if (panel_form(p)) luaL_error(L, "row ranges require a list panel");
+  lua_Integer end = (lua_Integer)panel_row_count(p) + 1;
+  for (lua_Integer i = lua_rawlen(L, idx); i > 0; i--) {
+    lua_geti(L, idx, i);
+    luaL_checktype(L, -1, LUA_TTABLE);
+    lua_getfield(L, -1, "first");
+    lua_getfield(L, -2, "remove");
+    lua_Integer first = luaL_checkinteger(L, -2), remove = luaL_checkinteger(L, -1);
+    if (first < 1 || first > end || remove < 0 || remove > end - first)
+      luaL_error(L, "invalid panel row range");
+    end = first;
+    lua_pop(L, 2);
+    lua_getfield(L, -1, "rows");
+    luaL_checktype(L, -1, LUA_TTABLE);
+    for (lua_Integer j = 1; j <= (lua_Integer)lua_rawlen(L, -1); j++) {
+      lua_geti(L, -1, j);
+      if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "key");
+        size_t len;
+        if (!lua_isnil(L, -1)) {
+          const char *key = luaL_checklstring(L, -1, &len);
+          if (strlen(key) != len) luaL_error(L, "a panel row key cannot contain a zero byte");
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, -1, "revision");
+        luaL_optinteger(L, -1, 0);
+        lua_pop(L, 1);
+      }
+      lua_pop(L, 1);
+    }
+    lua_pop(L, 2);
+  }
+}
+
 /* A whole list update, preserving the UI's selection at delivery time. */
 static int m_update_ui(lua_State *L) {
   struct panel *p = panel_of(L);
@@ -613,21 +653,40 @@ static int m_update_ui(lua_State *L) {
   if (lua_isinteger(L, -1)) u->detail = lua_tointeger(L, -1);
   lua_pop(L, 1);
   lua_getfield(L, 2, "rows");
-  if (lua_istable(L, -1)) {
+  lua_getfield(L, 2, "ranges");
+  if (lua_istable(L, -2) || lua_istable(L, -1)) {
+    if (!lua_istable(L, -2)) check_ranges(L, p, -1);
     struct panel_position position = panel_position(p);
-    set_rows(L, p, -1);
+    if (lua_istable(L, -2)) set_rows(L, p, -2);
+    else {
+      /* Positions refer to the previous publication. Apply edits from the
+       * end so earlier offsets stay valid throughout the update. */
+      for (lua_Integer i = lua_rawlen(L, -1); i > 0; i--) {
+        lua_geti(L, -1, i);
+        lua_getfield(L, -1, "first");
+        lua_getfield(L, -2, "remove");
+        lua_Integer first = luaL_checkinteger(L, -2), remove = luaL_checkinteger(L, -1);
+        lua_pop(L, 2);
+        lua_getfield(L, -1, "rows");
+        luaL_checktype(L, -1, LUA_TTABLE);
+        int old = panel_row_count(p);
+        read_rows(L, p, -1, 1);
+        panel_splice_appended(p, (int)(first - 1), (int)remove, old);
+        lua_pop(L, 2);
+      }
+    }
     panel_restore(p, &position);
     lua_getfield(L, 2, "cursor");
     const char *wanted = lua_isnil(L, -1) ? NULL : luaL_checkstring(L, -1);
     if (wanted) {
-      for (lua_Integer i = 1; i <= (lua_Integer)lua_rawlen(L, -2); i++) {
+      for (lua_Integer i = 1; i <= panel_row_count(p); i++) {
         const char *key = panel_row_key(p, (int)i - 1, NULL);
         if (key && !strcmp(key, wanted)) { panel_set_cursor(p, (int)i - 1); break; }
       }
     }
     lua_pop(L, 1);
   }
-  lua_pop(L, 1);
+  lua_pop(L, 2);
   lua_getfield(L, 2, "title");
   if (lua_isstring(L, -1)) panel_set_title(p, lua_tostring(L, -1));
   lua_pop(L, 1);

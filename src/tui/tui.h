@@ -621,6 +621,8 @@ void panel_set_fields(struct panel *p, int n, const char *const *names, const ch
 const char *panel_field(const struct panel *p, int i, const char **change);
 /* width > 0: that many columns; width <= 0: a share of what is left */
 void panel_set_columns(struct panel *p, int n, const char *const *titles, const int *widths);
+int panel_row_count(const struct panel *p);
+void panel_splice_appended(struct panel *p, int first, int remove, int old);
 void panel_clear_rows(struct panel *p);
 void panel_add_row(struct panel *p, int ncells, const char *const *cells, sqlite3_int64 id,
                    int style);
@@ -765,6 +767,7 @@ struct tui {
   char *input_label;
   struct suggestion *sugg; /* completions offered under PROMPT_INPUT */
   int nsugg;
+  int sugg_list_edit; /* native +item, -item list syntax */
   char *sugg_sep;   /* values are lists separated by this; complete the last */
   int *sugg_order;  /* indexes of matching suggestions, best first */
   int nsugg_match, sugg_sel;

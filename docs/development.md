@@ -137,7 +137,10 @@ and legacy Ctrl/Shift+Tab input. External processes and network requests are
 forbidden. `test/review_loading.py`
 compares bulk and single-book state, including independent decisions, manual
 blanks, hidden fields, stale/migrated baselines and cleared revisions. A synthetic 2,004-field review checks that membership/candidate query counts grow
-with book chunks, not fields. Live values still use the native field reader,
+with book chunks. The saved review initially renders 2,510 rows. A late field
+reads one book in eight Lua SQL calls, renders six rows, and sends two (the
+heading and the new field). An accepted-value
+change publishes one row. Removal sends only the deleted range. Live values still use the native field reader,
 with one read per displayed field in each build. It also exercises saved-review loading, unseen
 arrivals, acknowledgements, pending status, live/proposed identifier rows and all four expansion policies.
 `test/completion.py` checks proposal ordering, item deduplication, related values,
@@ -365,7 +368,10 @@ do not log on every transition. Full failures retain the existing log path.
 parentage, queued/running/waiting states, deadlines, wake/cancel outcomes,
 detached snapshots, bounded history and first-line error summaries.
 `test/tasks.py` checks the native task pages over a PTY, including inspection
-while Lua cannot yield; it also retains the existing watchdog/cancellation tests.
+while Lua cannot yield. TSan can defer an asynchronous signal while an
+uninstrumented Lua interpreter spins. TSan builds also check the watchdog
+deadline and cancellation flag from a Lua instruction-count hook. The PTY test
+checks the resulting notification for each loop and the exit status on quit.
 
 - **The interface thread** (the main thread) owns the terminal, the
   windows, the list, the settings store and its own libuv loop.
