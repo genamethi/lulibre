@@ -71,8 +71,8 @@ function M.write(view, own_values)
       if not action or action >= 5 then return true, nil, false end
       local all = action == 2 or action == 4
       for j = all and 1 or i, all and #stale or i do
-        snapshot.allow_stale[stale[j].book] = action <= 2 or nil
-        clears[stale[j].book] = action > 2 or nil
+        snapshot.allow_stale[stale[j].book] = action <= 2 and stale[j].live or nil
+        clears[stale[j].book] = action > 2 and stale[j].fields[1].candidate.id or nil
       end
     end
   end
@@ -88,9 +88,12 @@ function M.write(view, own_values)
   if not answer or answer:lower() ~= "y" then return true, nil, false end
   local batch, n = wit.write(snapshot)
   if not batch then return nil, n end
-  wit.clear_books(view.review, books)
+  local cleared = wit.clear_books(snapshot.review, books, clears)
   local message = n > 0 and counted(n, "field") .. " written." or ""
-  if #books > 0 then message = message .. (n > 0 and " " or "") .. counted(#books, "book") .. " cleared from this review." end
+  if cleared > 0 then message = message .. (n > 0 and " " or "") .. counted(cleared, "book") .. " cleared from this review." end
+  if cleared < #books then
+    message = message .. (message ~= "" and " " or "") .. counted(#books - cleared, "book") .. " skipped because the review changed."
+  end
   uiman.notify(message)
   return true, nil, true
 end

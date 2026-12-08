@@ -664,11 +664,25 @@ function M.write(review, books)
   local snapshot = type(review) == "table" and review or M.prepare(review, books)
   if #snapshot.fields == 0 then return 0, 0 end
   if writing[snapshot.review] then return nil, "A write is already running for this review." end
+  local stale = {}
   for _, group in ipairs(M.stale(snapshot)) do
-    if not (snapshot.allow_stale and snapshot.allow_stale[group.book]) then return nil, "Stale books require confirmation before writing." end
+    stale[group.book] = group
+    if not (snapshot.allow_stale and snapshot.allow_stale[group.book]) then
+      return nil, "Stale books require confirmation before writing."
+    end
+  end
+  for book, approved in pairs(snapshot.allow_stale or {}) do
+    local group = stale[book]
+    if not group or group.live ~= approved then
+      return nil, "Live values changed. Review the write again for fresh confirmation."
+    end
   end
   for _, f in ipairs(snapshot.fields) do
-    if not M.available(snapshot.review, f.candidate.book) then return nil, "A book was removed from this review. Review the write again." end
+    local w = f.candidate
+    if not M.available(snapshot.review, w.book) or
+        not run("SELECT 1 FROM wits WHERE id=? AND review=? AND book=?", w.id, snapshot.review, w.book)[1] then
+      return nil, "A selected proposal was removed from this review. Review the write again."
+    end
   end
   if snapshot.from_review then
     transaction(function()
@@ -779,6 +793,12 @@ function M.select_review(review, book, field, books, deep)
   end
   return n
 end
+local function live_change(review, field)
+  local value = M.now(field.book, field.field) or ""
+  if field.live == nil then baseline(review, field.book, field.field) end
+  return field.live ~= nil and field.live ~= value, value
+end
+
 --- Lists selected fields whose live value changed since this review.
 -- @tparam[opt] integer review review id; defaults to current
 -- @tparam[opt] table books restrict checks to these books
@@ -786,8 +806,7 @@ end
 function M.changed(review, books)
   local out = {}
   for _, f in ipairs(M.fields(review, books)) do
-    if f.live == nil then baseline(review, f.book, f.field)
-    elseif f.live ~= (M.now(f.book, f.field) or "") then out[#out + 1] = f end
+    if live_change(review, f) then out[#out + 1] = f end
   end
   return out
 end
@@ -890,18 +909,25 @@ function M.rebase(review, book, fields)
 end
 
 --- Removes whole books and prevents late results from restoring them.
-function M.clear_books(review, books)
+function M.clear_books(review, books, candidates)
+  local cleared = 0
   transaction(function()
     for _, book in ipairs(books) do
-      run("INSERT INTO review_guards(review,book,cleared) VALUES(?,?,1)"
-          .. " ON CONFLICT(review,book) DO UPDATE SET cleared=1", review, book)
-      for _, name in ipairs { "field_choices", "review_fields", "review_books", "review_arrivals", "wits" } do
-        run("DELETE FROM " .. name .. " WHERE review=? AND book=?", review, book)
+      -- Candidate ids are never reused and clearing a membership deletes its candidates.
+      if not candidates or run("SELECT 1 FROM wits WHERE id=? AND review=? AND book=?",
+          candidates[book], review, book)[1] then
+        cleared = cleared + 1
+        run("INSERT INTO review_guards(review,book,cleared) VALUES(?,?,1)"
+            .. " ON CONFLICT(review,book) DO UPDATE SET cleared=1", review, book)
+        for _, name in ipairs { "field_choices", "review_fields", "review_books", "review_arrivals", "wits" } do
+          run("DELETE FROM " .. name .. " WHERE review=? AND book=?", review, book)
+        end
       end
     end
     run("DELETE FROM review_rejections WHERE candidate NOT IN (SELECT id FROM wits)")
   end)
-  if #books > 0 then notify() end
+  if cleared > 0 then notify() end
+  return cleared
 end
 
 --- Applies automatic stale-book removal after live metadata changes.
@@ -976,15 +1002,29 @@ end
 
 --- Stale decisions in a prepared write, grouped by book in submission order.
 function M.stale(snapshot)
-  local changed = {}
-  for _, f in ipairs(M.changed(snapshot.review)) do changed[f.book] = true end
-  local out, groups = {}, {}
+  local groups, books = {}, {}
   for _, f in ipairs(snapshot.fields) do
-    local w = f.candidate
-    if changed[w.book] then
-      local group = groups[w.book]
-      if not group then group = { book=w.book, fields={} }; groups[w.book] = group; out[#out + 1] = group end
-      group.fields[#group.fields + 1] = f
+    local book = f.candidate.book
+    if not groups[book] then
+      groups[book] = { book = book, fields = {}, live = {} }
+      books[#books + 1] = book
+    end
+    local fields = groups[book].fields
+    fields[#fields + 1] = f
+  end
+  for _, f in ipairs(M.fields(snapshot.review, books)) do
+    local group = groups[f.book]
+    local changed, current = live_change(snapshot.review, f)
+    group.changed = group.changed or changed
+    group.live[#group.live + 1] = { f.field, current }
+  end
+  local out = {}
+  for _, book in ipairs(books) do
+    local group = groups[book]
+    if group.changed then
+      -- fields() orders each book's selected fields by name.
+      group.live = assert(json.encode(group.live))
+      out[#out + 1] = group
     end
   end
   return out
