@@ -5,6 +5,7 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 ## In development
 
 - Fixed a pager diagnostic that corrupted the tab bar under UBSan.
+- Restored watchdog reporting and cancellation in ThreadSanitizer builds.
 
 ## 0.4.0
 

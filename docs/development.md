@@ -365,7 +365,10 @@ do not log on every transition. Full failures retain the existing log path.
 parentage, queued/running/waiting states, deadlines, wake/cancel outcomes,
 detached snapshots, bounded history and first-line error summaries.
 `test/tasks.py` checks the native task pages over a PTY, including inspection
-while Lua cannot yield; it also retains the existing watchdog/cancellation tests.
+while Lua cannot yield. TSan can defer an asynchronous signal while an
+uninstrumented Lua interpreter spins. TSan builds also check the watchdog
+deadline and cancellation flag from a Lua instruction-count hook. The PTY test
+checks the resulting notification for each loop and the exit status on quit.
 
 - **The interface thread** (the main thread) owns the terminal, the
   windows, the list, the settings store and its own libuv loop.

@@ -19,6 +19,16 @@
 #define BUDGET 0.008 /* seconds of task time per loop iteration, between tasks */
 #define HOOK_COUNT 1000
 
+/* TSan defers asynchronous signals while the uninstrumented Lua VM spins. */
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define WATCH_POLL 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define WATCH_POLL 1
+#endif
+
 enum { T_READY, T_WAITING, T_DONE };
 
 struct task {
@@ -241,8 +251,20 @@ static void on_watch_signal(int sig) {
   lua_State *co = atomic_load(&running_co);
   /* a signal that arrives as a run ends, or in the next one, finds nothing to do */
   if (!co || (sched_running_ms() < TOO_LONG_MS && atomic_load(&stop_id) != atomic_load(&running_id))) return;
+#ifndef WATCH_POLL
   lua_sethook(co, watch_hook, LUA_MASKCOUNT, HOOK_COUNT);
+#endif
 }
+
+#ifdef WATCH_POLL
+static void poll_watch(lua_State *L, lua_Debug *ar) {
+  if (current && (atomic_load(&stop_id) == current->id ||
+                  (!current->warned && sched_running_ms() >= TOO_LONG_MS))) {
+    watch_hook(L, ar);
+    lua_sethook(L, poll_watch, LUA_MASKCOUNT, HOOK_COUNT);
+  }
+}
+#endif
 
 void sched_watch_here(void) {
   static int handled;
@@ -285,7 +307,11 @@ static void run_one(struct sched *s, struct task *t) {
   atomic_store(&running_id, t->id);
   atomic_store(&running_since, now_ms());
   atomic_store(&running_co, t->co);
+#ifdef WATCH_POLL
+  lua_sethook(t->co, poll_watch, LUA_MASKCOUNT, HOOK_COUNT);
+#else
   clock_set(TOO_LONG_MS);
+#endif
   int st = lua_resume(t->co, s->L, t->nargs, &nres);
   clock_set(0);
   atomic_store(&running_co, NULL);
@@ -467,6 +493,9 @@ static int resume(lua_State *L, lua_State *co, int narg) {
   lua_xmove(L, co, narg);
   lua_State *outer = atomic_load(&running_co);
   if (outer) atomic_store(&running_co, co);
+#ifdef WATCH_POLL
+  if (outer) lua_sethook(co, poll_watch, LUA_MASKCOUNT, HOOK_COUNT);
+#endif
   int nres, status = lua_resume(co, L, narg, &nres);
   if (outer) atomic_store(&running_co, outer);
   if (status == LUA_OK || status == LUA_YIELD) {
