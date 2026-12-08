@@ -9,6 +9,7 @@
  * languages sorted, identifiers "type:value", a date YYYY-MM-DD. A field
  * of lulibre's own is "#name", kept in the custom database. */
 
+#include <sqlite3.h>
 #include "library/library.h"
 
 struct db;
@@ -16,6 +17,9 @@ struct db;
 /* calibre's fields a change can name, in the order forms show them;
  * NULL-terminated. */
 extern const char *const field_names[];
+
+/* Ranked related-book and library values for metadata completion. */
+int field_values(sqlite3 *db, long long book, const char *field, sqlite3_stmt **values);
 
 int field_known(const char *field);    /* one of field_names, or "#name" */
 int field_is_list(const char *field);  /* authors, tags, identifiers, languages, "#..." */

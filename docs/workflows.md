@@ -317,6 +317,11 @@ to confirm the updated batch. A clear skips a book whose reviewed proposal
 disappeared while confirmation or another book’s write was pending. A book
 removed and added back keeps its new proposals and decisions.
 
+In the Library edit form, Tab takes the highlighted field suggestion. Authors,
+tags, publishers and series also offer values from related books and the library.
+When editing a list, Tab completes the last item and keeps earlier items and
+any leading `+` or `-` operator. Review decisions are independent of these edits.
+
 Acceptance, including automatic acceptance, and submitted manual entries enter a
 separate history for each book and field. `field_history_limit` defaults to 10
 and is available in Configuration. Values are distinct and retained FIFO;

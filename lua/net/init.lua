@@ -44,7 +44,7 @@ end
 
 --- The services that can be asked about a book, with the key each is
 -- asked by: `{ {service=, key=, ident=}, ... }`. A key is an identifier the
--- record has, or one that is the book's file's own (lulib._ids). A service
+-- record has, or one found in the book's file. A service
 -- whose ident is "title" is asked by the book's title, only if `o.titles`, and
 -- only for a book with no identifier to ask by.
 -- @tparam integer book

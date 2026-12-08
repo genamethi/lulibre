@@ -804,8 +804,19 @@ const struct view_class view_preview = {"preview", create, destroy, draw, hide, 
 
 /* ---- commands act on the focused preview, else the first one ---- */
 
+static struct node *preview_target(struct tui *t) {
+  if (t->focus && t->focus->cls == &view_preview) return t->focus;
+  struct node *all[32];
+  int n = wm_leaves(t, all, 32);
+  for (int i = 0; i < n; i++)
+    if (all[i]->cls == &view_preview && all[i]->r.w > 0 && all[i]->r.h > 0) return all[i];
+  return NULL;
+}
+
+int preview_available(struct tui *t) { return preview_target(t) != NULL; }
+
 static struct pstate *target(struct tui *t) {
-  struct node *nd = wm_find(t, &view_preview);
+  struct node *nd = preview_target(t);
   return nd ? nd->state : NULL;
 }
 
@@ -849,7 +860,7 @@ int preview_selecting(struct tui *t) {
 }
 
 void preview_select(struct tui *t) {
-  struct node *nd = t->focus && t->focus->cls == &view_preview ? t->focus : wm_find(t, &view_preview);
+  struct node *nd = preview_target(t);
   struct pstate *ps = nd ? nd->state : NULL;
   if (!ps) {
     tui_msg(t, 1, "there is no preview to select in: %s opens one", key_hint("split v preview"));

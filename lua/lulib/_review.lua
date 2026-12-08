@@ -488,10 +488,12 @@ function M.open(books, o)
     if proposed[1] > 0 then return M.marks.partly end
     return now_full and M.marks.against or M.marks.neither
   end
-  local function entries()
+  local groups, dirty = {}, {}
+  local function entries(affected)
     local out, review = {}, view.review
     local run = generation.get(review)
     if view.order_review ~= review then
+      groups, affected = {}, nil
       view.order_review, view.field_order, view.alternatives = review, {}, {}
       view.expanded, view.last_field, view.known, view.unseen = {}, {}, {}, {}
       view.evidence, view.scope, view.filter, view.limit = {}, {}, {}, batch
@@ -540,9 +542,14 @@ function M.open(books, o)
       if live[book][field] == nil then live[book][field] = wit.now(book, field) or "" end
       return live[book][field]
     end
-    local all = wit.all { review = review, deep = true, books = view.loaded, now = current }
-    local auto = setman.get("review_expand")
+    local rebuild = {}
     for _, book in ipairs(view.order) do
+      if not affected or affected[book] or not groups[book] then rebuild[#rebuild + 1] = book end
+    end
+    local all = wit.all { review = review, deep = true, books = rebuild, now = current }
+    local auto = setman.get("review_expand")
+    local function book_rows(book)
+      local out = {}
       local fields, byfield, present = all[book] or {}, {}, {}
       local metadata = bookman.get(book)
       local nproposals, nfields = 0, 0
@@ -655,7 +662,15 @@ function M.open(books, o)
             badge = badge(book, field, ordered[i], file, value) }
         end
       end
+      return out
     end
+    for _, book in ipairs(rebuild) do groups[book] = book_rows(book) end
+    local visible = {}
+    for _, book in ipairs(view.order) do
+      visible[book] = groups[book]
+      for _, entry in ipairs(groups[book]) do out[#out + 1] = entry end
+    end
+    groups = visible
     if not view.initial then
       for _, entry in ipairs(out) do if entry.alts then view.restore = entry.key; break end end
       view.restore = view.restore or out[1] and out[1].key
@@ -702,13 +717,23 @@ function M.open(books, o)
     status = status,
     columns = { { "", 3 }, { "Field", 12 }, "Live", "Accepted", "Proposed", { "Choice", 6 }, { "Score", 5 }, { "From", 14 } },
     items = entries,
+    refresh_items = function()
+      local changed = dirty
+      dirty = {}
+      return entries(changed)
+    end,
+    validate_items = function(entry) return entries(entry and { [entry.book] = true } or nil) end,
     on_open = o and o.on_open,
     on_select = function(e,i,displayed)
       local more=displayed and displayed.near_end and #view.loaded<#view.available
       if more then view.limit=view.limit+batch; load() end
       if not e.field then return more end
       local unseen = view.unseen[e.book]
-      if unseen and unseen[e.field] then unseen[e.field] = nil; return true end
+      if unseen and unseen[e.field] then
+        unseen[e.field] = nil
+        if dirty then dirty[e.book] = true end
+        return true
+      end
       return more
     end,
     cursor = function() local key = view.restore; view.restore = nil; return key end,
@@ -732,16 +757,22 @@ function M.open(books, o)
     refresh = {
       proposed = function(ev)
         if ev.book then
-          local loaded = false
-          for _, book in ipairs(view.loaded) do if book == ev.book then loaded = true; break end end
-          if not loaded and #view.loaded>=view.limit then return false end
+          if dirty then dirty[ev.book] = true end
           view.evidence[ev.book] = nil
-        else view.evidence = {} end
+        else dirty, view.evidence = nil, {} end
       end,
-      records_changed = function()
-        wit.refresh(view.review)
-        view.evidence = {}
-        if setman.get("review_prune") then wit.prune(view.review) end
+      records_changed = function(ev)
+        local books = ev.ids and #ev.ids > 0 and ev.ids or nil
+        wit.refresh(view.review, books)
+        if books and not setman.get("review_prune") then
+          for _, book in ipairs(books) do
+            if dirty then dirty[book] = true end
+            view.evidence[book] = nil
+          end
+        else
+          dirty, view.evidence = nil, {}
+          if setman.get("review_prune") then wit.prune(view.review) end
+        end
       end,
     },
   }

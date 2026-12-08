@@ -3,7 +3,7 @@
 -- A grammar's pattern matches the text from its start and captures a
 -- table of fields, each made by `field`: the value with its start and end
 -- position, so the lines follow. A grammar gives no confidence: ranking
--- does (lulib._rank). expr's line predicates (expr.bold, expr.page, ...)
+-- does. expr's line predicates (expr.bold, expr.page, ...)
 -- say where a field is.
 --
 --     local expr, exprman = require "expr", require "exprman"
@@ -37,7 +37,7 @@ end
 M.grammars = {}
 
 --- Adds a grammar, or replaces the one of that name. What it finds in a file
--- is kept (lulib._kept) until the file is read again or `version` changes.
+-- is kept until the file is read again or `version` changes.
 -- @tparam string name
 -- @param pattern an LPeg pattern capturing a table of fields (`field`); or a
 -- function given the text and the book (`fn(t, book)`), returning fields as

@@ -58,7 +58,6 @@
   <li><a href="$(site)api/#events-evman">Events</a></li>
   <li><a href="$(site)api/#overriding-lulibres-own-behaviour">Extension points</a></li>
   <li><a href="$(site)tmux/">Using tmux</a></li>
-  <li><a href="$(site)development/">Development</a></li>
 </ul>
 
 # if ldoc.icon_basename then

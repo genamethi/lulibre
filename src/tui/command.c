@@ -250,9 +250,7 @@ static void c_move(struct tui *t, const char *args) {
   rows_move(t, to >= 0 ? to : r->cur + delta);
 }
 
-/* Library operations may be invoked by keys, commands, or scripts. Check the
- * owner at execution time so none can mutate the list behind another view. */
-int tui_library_context(struct tui *t, const char *command) {
+static int library_context(struct tui *t) {
   struct node *focus = t->focus;
   /* A replacement picker inherits its opening view's command ownership. */
   for (int depth = 0; focus && focus->cls == &view_picker && depth < 8; depth++) {
@@ -260,10 +258,50 @@ int tui_library_context(struct tui *t, const char *command) {
     if (!back || back == focus || back->cls != focus->back_class) break;
     focus = back;
   }
-  if (t->workspace == 0 && focus &&
-      (focus->cls == &view_list || focus->cls == &view_preview) && !panel_owner_at(t, focus)) return 1;
+  return t->workspace == 0 && focus &&
+         (focus->cls == &view_list || focus->cls == &view_preview) && !panel_owner_at(t, focus);
+}
+
+/* Commands invoked explicitly still check their destination at execution. */
+int tui_library_context(struct tui *t, const char *command) {
+  if (library_context(t)) return 1;
   tui_msg(t, 1, "%s belongs to Library; switch to the Library workspace first", command);
   return 0;
+}
+
+enum binding_target { BINDING_ANYWHERE, BINDING_LIBRARY, BINDING_PREVIEW, BINDING_BOOK };
+
+static enum binding_target binding_target(const struct binding *b) {
+  if (!b->command) return BINDING_ANYWHERE;
+  const char *line = b->command + strspn(b->command, " :");
+  const struct command *command = find(line, strcspn(line, " "));
+  if (!command) return BINDING_ANYWHERE;
+  struct binding canonical = {.command = command->name};
+  const char *args = arg_rest(line);
+  if (keymap_command_in(&canonical, "preview")) return BINDING_PREVIEW;
+  if (keymap_command_in(&canonical, "filter search sort visual mark group fold enter pick")) return BINDING_LIBRARY;
+  if (keymap_command_in(&canonical, "prompt") && (arg_is(args, "filter") || arg_is(args, "search")))
+    return BINDING_LIBRARY;
+  if (keymap_command_in(&canonical, "edit yank")) return BINDING_BOOK;
+  if (keymap_command_in(&canonical, "change enrich propose") &&
+      (!*args || !strcmp(args, "selection") || !strcmp(args, "-i"))) return BINDING_BOOK;
+  return BINDING_ANYWHERE;
+}
+
+/* Check the command's destination before matching a key or a prefix. */
+int tui_binding_available(struct tui *t, const struct binding *b) {
+  switch (binding_target(b)) {
+  case BINDING_LIBRARY: return library_context(t);
+  case BINDING_PREVIEW: return preview_available(t);
+  case BINDING_BOOK: {
+    struct panel *p = panel_view_owner(t);
+    sqlite3_int64 book = 0;
+    if (p) return panel_points_at(p, &book) && book != 0;
+    return library_context(t) && (t->peek || rows_current(t) || t->rows.nmarks);
+  }
+  case BINDING_ANYWHERE: return 1;
+  }
+  return 1;
 }
 
 static void c_filter(struct tui *t, const char *args) {
@@ -857,7 +895,10 @@ static void command_help(struct tui *t, int plain) {
               b->command ? xasprintf("%s\n:%.*s", k.s, (int)strcspn(b->command, " "), b->command) : xstrdup(k.s));
     sb_printf(h, "%-12s %s%s\n", k.s, b->about ? b->about : b->command ? b->command : "a Lua function",
               b->modes == MODE_VISUAL ? "   (while selecting)" : b->modes == MODE_LIST ? "   (in the list)"
-              : b->modes == MODE_PREVIEW ? "   (in the preview)" : "");
+              : b->modes == MODE_PREVIEW ? "   (in the preview)"
+              : binding_target(b) == BINDING_LIBRARY ? "   (Library list)"
+              : binding_target(b) == BINDING_PREVIEW ? "   (with a preview open)"
+              : binding_target(b) == BINDING_BOOK ? "   (with a book selected)" : "");
     sb_free(&k);
   }
   for (int c = 0; c < ctx_count(); c++) {

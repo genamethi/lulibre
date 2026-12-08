@@ -45,12 +45,17 @@ def registered(text):
 def coverage(output):
     errors = []
     listed = re.findall(r'"(lua/[^"\n]+\.lua)"', Path("config.ld").read_text())
-    actual = {str(p) for p in Path("lua").rglob("*.lua")}
-    if set(listed) != actual or len(listed) != len(actual):
-        errors.append(f"config.ld source coverage: missing {sorted(actual - set(listed))}, stale/duplicate {sorted(set(listed) - actual)}")
+    inventory = Path("docs/api-coverage.md").read_text()
+    expected = set(re.findall(r"\(reference/library/([\w.]+)\.html\)", inventory))
+    if len(listed) != len(set(listed)):
+        errors.append("config.ld lists duplicate Lua sources")
     modules = set()
     for name in listed:
-        text = Path(name).read_text()
+        source = Path(name)
+        if not source.is_file():
+            errors.append(f"{name}: configured source is missing")
+            continue
+        text = source.read_text()
         module = re.search(r'@(?:library|submodule) ([\w.]+)', text)
         if not module:
             errors.append(f"{name}: missing module classification")
@@ -71,11 +76,17 @@ def coverage(output):
         comments = "\n".join(line for line in text.splitlines() if line.startswith("---") or line.startswith("-- "))
         if re.search(r'\bdesign\b', comments, re.I):
             errors.append(f"{name}: internal reference in documentation comments")
+    if modules != expected:
+        errors.append(f"public module inventory: missing {sorted(expected - modules)}, unlisted {sorted(modules - expected)}")
+    generated = {p.stem for p in (output / "library").glob("*.html")}
+    if generated - expected:
+        errors.append(f"unexpected generated modules: {sorted(generated - expected)}")
     if not (output / "index.html").is_file():
         errors.append("missing generated index")
     else:
         index = Page(output / "index.html")
-        if "code" not in Page(output / "library" / "wit.html").tags:
+        wit = output / "library" / "wit.html"
+        if wit.is_file() and "code" not in Page(wit).tags:
             errors.append("Markdown did not render code spans")
         for module in modules:
             if f"library/{module}.html" not in index.links:
@@ -103,12 +114,13 @@ def coverage(output):
             if prefix + member not in api:
                 errors.append(f"native API missing from docs/api.md: {prefix}{member}")
     state = Path("src/lua/lstate.c").read_text()
-    inventory = Path("docs/api-coverage.md").read_text()
     names = re.findall(r'luaL_requiref\(L, "([^"\n]+)"', state)
     names += re.findall(r'lua_setglobal\(L, "([^"\n]+)"', state)
     preload = state.split("LUA_PRELOAD_TABLE", 1)[1].split("lua_pop(L, 1)", 1)[0]
     names += re.findall(r'lua_setfield\(L, -2, "([^"\n]+)"', preload)
     for name in names:
+        if name == "expr.core":  # native implementation of the expr module
+            continue
         if f"`{name}`" not in inventory:
             errors.append(f"registered native/global absent from inventory: {name}")
     events = re.findall(r'\[EV_\w+\]\s*=\s*"(\w+)"', Path("src/lua/l_evman.c").read_text())
@@ -128,7 +140,7 @@ def coverage(output):
     for name in set(commands):
         if not re.search(r'(?<![\w-])' + re.escape(name) + r'(?![\w-])', docs):
             errors.append(f"command absent from guides: {name}")
-    return errors, len(actual), len(modules)
+    return errors, len(listed), len(modules)
 
 
 def links(root):
@@ -165,7 +177,7 @@ def main():
         if os.environ.get("DOC_SITE") != "1":
             more, count = links(output)
             errors += more
-        message = f"checked {sources} Lua sources, {modules} modules, native APIs, events, settings and commands"
+        message = f"checked {sources} public Lua sources, {modules} modules, native APIs, events, settings and commands"
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

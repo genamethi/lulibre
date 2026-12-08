@@ -83,6 +83,54 @@ end
 local function field(rows,book,name)
   for _,e in ipairs(rows) do if e.book==book and e.field==name then return e end end
 end
+-- Drive the list publication path on a saved review with over 2,000 fields.
+-- Simulate a late field, a changed value, and removal with another book selected.
+setman.set("review_batch", 600)
+review.open(nil,{review=a})
+local controller=spec
+local real_panel,headless=uiman.panel,lulib.headless
+local updates, step, built, reads = {}, 0, 0, {}
+local render=controller.row
+controller.row=function(e) built=built+1;return render(e) end
+local all=wit.all
+wit.all=function(o) reads[#reads+1]=#o.books;return all(o) end
+local fake={update=function(_,u)
+  local n,removed=0,0
+  for _,range in ipairs(u.ranges) do n=n+#range.rows;removed=removed+range.remove end
+  updates[#updates+1]={sent=n,removed=removed}
+end, detail=function() end}
+fake.wait=function()
+  step=step+1
+  if step==1 then
+    assert(built>=2004); built=0
+    wit.extend(1200,{{field="series",value="Late field",source="fixture"}},a)
+  elseif step==2 then
+    assert(built<=6 and reads[#reads]==1 and updates[#updates].sent==2)
+    assert(queries<=12, "late arrival queries: "..queries)
+    sql.run=run
+    built=0
+    wit.manual(a,1200,"series","Replacement")
+  elseif step==3 then
+    assert(built<=6 and updates[#updates].sent==1)
+    built=0
+    wit.clear_books(a,{1200})
+  else
+    eq(built,0);eq(updates[#updates].sent,0);eq(updates[#updates].removed,6)
+    return nil
+  end
+  if step==1 then
+    queries=0;sql.run=function(...) queries=queries+1;return run(...) end
+  end
+  controller.refresh.proposed({book=1200})
+  return "<Refresh>"
+end
+setmetatable(fake,{__close=function() end})
+uiman.panel=function() return fake end
+lulib.headless=false
+controller.band=nil
+require("lulib._uiman").list(controller)
+lulib.headless=headless
+uiman.panel=real_panel;wit.all=all
 local c=wit.new("loaded view")
 for _,book in ipairs{101,102,103} do wit.set(book,{{field="title",value="Local",source="local"}},c) end
 wit.track(104,c) -- A finished saved view omits books without visible proposals.
