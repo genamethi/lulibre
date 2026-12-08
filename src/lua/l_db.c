@@ -288,10 +288,30 @@ int l_db_reload(lua_State *L) {
   return lua_yield(L, 0);
 }
 
+static int l_field_values(lua_State *L) {
+  long long book = luaL_checkinteger(L, 1);
+  const char *field = luaL_checkstring(L, 2);
+  sqlite3 *db = db_of(L)->h;
+  sqlite3_stmt *st;
+  if (field_values(db, book, field, &st) != SQLITE_OK) return luaL_error(L, "%s", sqlite3_errmsg(db));
+  lua_newtable(L);
+  if (!st) return 1;
+  int n = 0, rc;
+  while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+    lua_newtable(L);
+    set_text(L, st, 0, "text");
+    set_text(L, st, 1, "detail");
+    lua_rawseti(L, -2, ++n);
+  }
+  sqlite3_finalize(st);
+  if (rc != SQLITE_DONE) return luaL_error(L, "%s", sqlite3_errmsg(db));
+  return 1;
+}
+
 int luaopen_bookman(lua_State *L) {
   static const luaL_Reg fns[] = {
     {"ids", l_ids},         {"books", l_books}, {"get", l_get}, {"count", l_count},
-    {"authors", l_authors}, {"tags", l_tags}, {"series", l_series},   {"files", l_doc_files}, {NULL, NULL},
+    {"field_values", l_field_values}, {"authors", l_authors}, {"tags", l_tags}, {"series", l_series},   {"files", l_doc_files}, {NULL, NULL},
   };
   luaL_newlib(L, fns);
   return 1;

@@ -33,6 +33,54 @@ static const char *separator(const char *field) {
   return !strcmp(field, "authors") ? " & " : ", ";
 }
 
+/* Keep the ranking identical in the native form and Lua Review. Each source
+ * groups values before the caller splits lists and removes duplicates. */
+int field_values(sqlite3 *db, long long book, const char *field, sqlite3_stmt **values) {
+  *values = NULL;
+  const char *library;
+  if (!strcmp(field, "authors"))
+    library = "SELECT name AS value,n_books AS n FROM authors WHERE n_books>0 AND name NOT IN ('Unknown','()') AND instr(name,';')=0";
+  else if (!strcmp(field, "tags"))
+    library = "SELECT name AS value,n_books AS n FROM tags WHERE n_books>0";
+  else if (!strcmp(field, "series") || !strcmp(field, "publisher"))
+    library = NULL;
+  else return SQLITE_OK;
+  char *fallback = library ? NULL : xasprintf("SELECT %s AS value,count(*) AS n FROM books WHERE id>0 GROUP BY 1", field);
+  char *query = xasprintf(
+      "WITH related AS (SELECT %s AS value,count(*) AS n FROM books WHERE id IN ("
+      "SELECT id FROM books WHERE id>0 AND id<>?1 AND (id IN (SELECT book FROM book_authors WHERE author IN "
+      "(SELECT ba.author FROM book_authors ba JOIN authors a ON a.id=ba.author WHERE ba.book=?1 AND a.name NOT IN ('Unknown','()')))"
+      " OR (?2<>'' AND substr(title,1,length(?2))=?2 COLLATE NOCASE)) ORDER BY id LIMIT 200)"
+      " GROUP BY 1 ORDER BY n DESC,value LIMIT 6), lib AS (%s)"
+      " SELECT value,printf('%%d related book%%s',n,CASE n WHEN 1 THEN '' ELSE 's' END),0 AS priority,n FROM related"
+      " UNION ALL SELECT value,printf('%%d books',n),1,n FROM lib ORDER BY priority,n DESC,value",
+      field, library ? library : fallback);
+  sqlite3_stmt *title = NULL;
+  char *prefix = NULL;
+  if (sqlite3_prepare_v2(db, "SELECT title FROM books WHERE id=?", -1, &title, NULL) == SQLITE_OK) {
+    sqlite3_bind_int64(title, 1, book);
+    if (sqlite3_step(title) == SQLITE_ROW) {
+      const char *text = (const char *)sqlite3_column_text(title, 0);
+      if (text) {
+        size_t first = strcspn(text, " \t\n");
+        const char *second = text + first + strspn(text + first, " \t\n");
+        size_t len = strcspn(second, " \t\n");
+        if (first && len && first + len >= 6) prefix = xasprintf("%.*s %.*s", (int)first, text, (int)len, second);
+      }
+    }
+  }
+  sqlite3_finalize(title);
+  int rc = sqlite3_prepare_v2(db, query, -1, values, NULL);
+  if (rc == SQLITE_OK) {
+    sqlite3_bind_int64(*values, 1, book);
+    sqlite3_bind_text(*values, 2, prefix ? prefix : "", -1, SQLITE_TRANSIENT);
+  }
+  free(prefix);
+  free(query);
+  free(fallback);
+  return rc;
+}
+
 /* ---- items ---- */
 
 struct items {

@@ -194,6 +194,7 @@ lulibre's back. [Keys and commands](keys.md) has the key notation.
 | `bookman.get(id)` | a book, or nil |
 | `bookman.get(id, field)` | the field's value as a string, `""` when it has none (an unknown author too); `identifier:TYPE` one identifier's value; nil when there is no such book |
 | `bookman.count(filter)` | number |
+| `bookman.field_values(book, field)` | Ranked related-book and library values for authors, tags, publisher or series. Each row contains `text` and `detail`. |
 | `bookman.authors()` `bookman.tags()` `bookman.series()` | `{ {name=, books=}, ... }`, most used first |
 | `bookman.files(id)` | what the index holds of the book's files: `{ {path=, format=, outcome=, pages=, ...}, ... }` |
 

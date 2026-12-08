@@ -7,6 +7,7 @@
  * value, for a list field "+a, -b" adding a and taking b out and keeping
  * the rest; drop (x) a row's change; write (w) them all as one operation of
  * the library, to every book in the form. :undo puts the last change back. */
+#include <search.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -15,6 +16,7 @@
 #include "core/util.h"
 #include "library/fields.h"
 #include "library/library.h"
+#include "match/fold.h"
 #include "tui/tui.h"
 
 enum { NFIELDS = 9 }; /* field_names */
@@ -221,19 +223,67 @@ static void suggest_entries(struct form *f, const char *field) {
   sqlite3_bind_int64(st, 1, f->books[0]);
   sqlite3_bind_text(st, 2, field, -1, SQLITE_STATIC);
   char **values = NULL, **details = NULL;
-  int n = 0, rc;
-  while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
-    const char *value = (const char *)sqlite3_column_text(st, 0);
-    if (!value || !*value) continue;
-    values = xrealloc(values, (size_t)(n + 1) * sizeof *values);
-    details = xrealloc(details, (size_t)(n + 1) * sizeof *details);
-    values[n] = xstrdup(value);
-    const char *detail = (const char *)sqlite3_column_text(st, 1);
-    details[n++] = xstrdup(detail ? detail : "previous entry");
+  int n = 0, cap = 0;
+  const char *sep = field_is_list(field) ? (!strcmp(field, "authors") ? " & " : ", ") : NULL;
+  for (int source = 0; st && source < 2; source++) {
+    int rc;
+    while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
+      const char *value = (const char *)sqlite3_column_text(st, 0);
+      const char *detail = (const char *)sqlite3_column_text(st, 1);
+      if (value) value += strspn(value, " ");
+      int delta = sep && value && (*value == '+' || *value == '-');
+      const char *delimiter = delta || (sep && *sep == ',') ? "," : sep;
+      while (value && *value) {
+        value += strspn(value, " ");
+        if (delta && (*value == '+' || *value == '-')) value++;
+        value += strspn(value, " ");
+        const char *end = delimiter ? strstr(value, delimiter) : NULL;
+        size_t len = end ? (size_t)(end - value) : strlen(value);
+        while (len && value[len - 1] == ' ') len--;
+        if (len) {
+          if (n == cap) {
+            cap = cap ? cap * 2 : 32;
+            values = xrealloc(values, (size_t)cap * sizeof *values);
+            details = xrealloc(details, (size_t)cap * sizeof *details);
+          }
+          values[n] = xstrndup(value, len);
+          details[n++] = xstrdup(detail ? detail : "previous entry");
+        }
+        value = end ? end + strlen(delimiter) : NULL;
+      }
+    }
+    if (rc != SQLITE_DONE) tui_msg(f->t, 1, "Could not read field suggestions: %s", sqlite3_errmsg(db));
+    sqlite3_finalize(st);
+    st = NULL;
+    if (source == 0 && field_values(db, f->books[0], field, &st) != SQLITE_OK)
+      tui_msg(f->t, 1, "Could not read library values: %s", sqlite3_errmsg(db));
   }
-  if (rc != SQLITE_DONE) tui_msg(f->t, 1, "Could not read field suggestions: %s", sqlite3_errmsg(db));
-  sqlite3_finalize(st);
-  tui_input_suggest(f->t, n, (const char *const *)values, (const char *const *)details, NULL);
+  /* Keep the first source's detail for each folded value. */
+  struct hsearch_data seen = {0};
+  if (n && hcreate_r((size_t)n, &seen)) {
+    char **keys = xcalloc((size_t)n, sizeof *keys);
+    int unique = 0;
+    for (int i = 0; i < n; i++) {
+      sbuf folded = SBUF_INIT;
+      fold_utf8(&folded, values[i], strlen(values[i]));
+      char *key = sb_take(&folded);
+      ENTRY entry = { .key = key }, *found;
+      hsearch_r(entry, ENTER, &found, &seen);
+      if (found && found->key != key) {
+        free(key); free(values[i]); free(details[i]);
+      } else {
+        keys[unique] = key;
+        values[unique] = values[i];
+        details[unique++] = details[i];
+      }
+    }
+    hdestroy_r(&seen);
+    for (int i = 0; i < unique; i++) free(keys[i]);
+    free(keys);
+    n = unique;
+  }
+  f->t->sugg_list_edit = sep != NULL;
+  tui_input_suggest(f->t, n, (const char *const *)values, (const char *const *)details, sep);
   for (int i = 0; i < n; i++) { free(values[i]); free(details[i]); }
   free(values); free(details);
 }

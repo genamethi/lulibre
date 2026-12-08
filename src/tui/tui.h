@@ -765,6 +765,7 @@ struct tui {
   char *input_label;
   struct suggestion *sugg; /* completions offered under PROMPT_INPUT */
   int nsugg;
+  int sugg_list_edit; /* native +item, -item list syntax */
   char *sugg_sep;   /* values are lists separated by this; complete the last */
   int *sugg_order;  /* indexes of matching suggestions, best first */
   int nsugg_match, sugg_sel;
