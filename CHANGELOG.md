@@ -5,6 +5,7 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 ## In development
 
 - Library field completion offers related-book and library values. Completing a list item preserves preceding items and add/remove operators.
+- Review refreshes rebuild the books affected by a proposal or record change and send changed row ranges to the panel.
 - Fixed a pager diagnostic that corrupted the tab bar under UBSan.
 - Restored watchdog reporting and cancellation in ThreadSanitizer builds.
 

@@ -79,6 +79,15 @@ cmdman.create("demoupdate", function()
   note("stable cursor|" .. p:cursor())
   local _, _, _, displayed = p:wait()
   note("stable key|" .. tostring(displayed.key))
+  p:update { ranges={{ first=1, remove=1, rows={} }} }
+  local _, _, _, removed = p:wait()
+  note("splice remove|"..p:cursor().."|"..removed.key)
+  p:update { ranges={{ first=20, remove=1, rows={{"changed",key="item:20",revision=2}} }} }
+  local _, _, _, changed = p:wait()
+  note("splice revision|"..changed.key.."|"..changed.revision)
+  p:update { ranges={{ first=1, remove=0, rows={{"returned",key="new",revision=2}} }} }
+  local _, _, _, inserted = p:wait()
+  note("splice insert|"..p:cursor().."|"..inserted.key)
   for i = 1, 40 do p:send("take", i) p:send("<Refresh>") end
   local n = 0
   for i = 1, 41 do
@@ -689,6 +698,8 @@ def check(what, ok):
     fails += not ok
 
 
+check("row splices preserve the selected key and deliver its current revision",
+      "splice remove|20|item:20" in got and "splice revision|item:20|2" in got and "splice insert|21|item:20" in got)
 check("a delivered row update preserves selection by key", "stable cursor|21" in got and "stable key|item:20" in got)
 check("refresh traffic cannot evict queued actions", "queued actions|40" in got)
 check("evidence reads do not block panel actions", "during evidence|second" in got and "evidence start|first" in got

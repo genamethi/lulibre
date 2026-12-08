@@ -653,7 +653,9 @@ content. Keys cannot contain zero bytes. `p:rows(rows)` preserves the selected
 key and its viewport offset. If that key disappears, selection falls back to
 the nearest remaining numeric position.
 
-`p:update { rows=rows, title=title, detail=band, cursor=key, status={left,right} }` sends a single UI operation.
+`p:update { rows=rows, title=title, detail=band, cursor=key, status={left,right} }` sends a single UI operation. List panels can also receive `ranges={{first=..., remove=..., rows=...}, ...}`.
+Ranges use ascending, one-based positions in the previous list. A zero removal count inserts rows,
+and an empty row list deletes the range. Selection follows the displayed key.
 It preserves the selection the UI has when the message arrives, including
 navigation performed while delivery was pending. It reports `<Update>` through
 `p:wait()` after application. `detail` optionally attaches an evidence panel. `cursor` optionally selects a
