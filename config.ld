@@ -4,9 +4,9 @@ project = "lulibre"
 title = "lulibre: the Lua API"
 description = "Lua modules and extension points for scripts and init.lua."
 full_description =
-	"Function signatures, return values and waits are documented on each module page. The Manual links include native APIs, commands, settings and events."
+	"Function signatures, return values and waits are documented on each module page. The Lua API guide covers native APIs, commands, settings and events."
 file = {
-	-- what a script requires
+	-- Public Lua modules. Native modules and the uiman globals are in docs/api.md.
 	"lua/expr.lua",
 	"lua/lex.lua",
 	"lua/exprman.lua",
@@ -17,55 +17,7 @@ file = {
 	"lua/units.lua",
 	"lua/net/init.lua",
 	"lua/net/service.lua",
-	"lua/net/services.lua",
-	"lua/net/_arxiv.lua",
-	"lua/net/datasets.lua",
-	-- lulibre's own: the packaged grammar and commands, and the internal
-	-- modules (lulib._name)
-	"lua/exprman/_pages.lua",
 	"lua/cmd.lua",
-	"lua/lulib/_propose.lua",
-	"lua/lulib/_generation.lua",
-	"lua/lulib/_rank.lua",
-	"lua/lulib/_sources.lua",
-	"lua/lulib/_kept.lua",
-	"lua/lulib/_ids.lua",
-	"lua/lulib/_check.lua",
-	"lua/lulib/_evidence.lua",
-	"lua/lulib/_review.lua",
-	"lua/lulib/_completion.lua",
-	"lua/lulib/_verify.lua",
-	"lua/lulib/_recheck.lua",
-	"lua/lulib/_rewrites.lua",
-	"lua/lulib/_capture.lua",
-	"lua/lulib/_sync.lua",
-	"lua/lulib/_beside.lua",
-	"lua/lulib/_browse.lua",
-	"lua/lulib/_dialogs.lua",
-	"lua/lulib/_dupes.lua",
-	"lua/lulib/_orphans.lua",
-	"lua/lulib/_remove.lua",
-	"lua/lulib/_columns.lua",
-	"lua/lulib/_offline.lua",
-	"lua/lulib/_history.lua",
-	"lua/lulib/_snapshots.lua",
-	"lua/lulib/_datasets.lua",
-	"lua/lulib/_bib.lua",
-	"lua/lulib/_names.lua",
-	"lua/lulib/_junk.lua",
-	"lua/lulib/_titlecase.lua",
-	"lua/lulib/_notation.lua",
-	"lua/lulib/_detex.lua",
-	"lua/lulib/_layouts.lua",
-	"lua/lulib/_titlepage.lua",
-	"lua/lulib/_taxonomy.lua",
-	"lua/lulib/_template.lua",
-	"lua/lulib/_config.lua",
-	"lua/lulib/_options.lua",
-	"lua/lulib/_uiman.lua",
-	"lua/lulib/_eval.lua",
-	"lua/lulib/_prelude.lua",
-	"lua/lulib/_expose.lua",
 }
 dir = "build/api"
 format = "markdown"

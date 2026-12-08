@@ -47,23 +47,14 @@ keys and callbacks Lua made go with the old state; the settings stay.
 
 ## Overriding lulibre's own behaviour
 
-Redefine the function, from init.lua or a module of yours. lulibre calls
-every function meant to be overridden through its module's table, at the
-time of the call, so the redefinition takes effect from the next call.
+Register commands, keys, settings, grammars or metadata services in init.lua
+or a script module. You can also replace a packaged command through
+`cmdman.create`. Use the module table when overriding a documented
+function that lulibre calls through that table.
 
-    local propose = require "lulib._propose"
-    local normalize = propose.normalize
-    function propose.normalize(field, value)
-      if field == "publisher" then value = value:gsub("^The ", "") end
-      return normalize(field, value)
-    end
-
-A packaged module's internal functions (`lulib._review.actions`,
-`lulib._propose.once` ...) are in its table too while the setting
-`expose_modules` is true, the default, and redefining one changes what
-lulibre does; with it false, they are not, and lulibre calls its own
-whatever you redefine. The setting is read each time, so the command
-line, options.lua and `:set` all reach it.
+`expose_modules` controls access to packaged internal helpers. Their names
+and signatures can change between builds. The reference covers the
+documented API and extension points.
 
 No file of yours replaces a packaged module: lulibre's own modules are
 found first, then `lua/` in the configuration folder, then the module
@@ -182,6 +173,10 @@ lulibre's back. [Keys and commands](keys.md) has the key notation.
 | `lulib` | a global: `version`, `build`, `headless`, `opt` (the settings as a table) |
 | `utils` | a global: `exec`, `md5`, `index` (below), and the handler `ocr_eng` (above) |
 | `bookman` `store` `wit` `net` `txt` `expr` `lex` `iter` `mesr` `trust` `curl` `sql` `lsqlite3` | modules, by `require` |
+
+For detailed signatures of the packaged Lua modules, see the
+[generated reference](reference/index.html). The
+[API inventory](api-coverage.md) links each module to its reference.
 
 ## The library: bookman
 
@@ -342,7 +337,7 @@ lulibre's own is `"#name"`. `examples/grammars/` has three grammars
 written for groups of books. expr's line predicates test the line at the current position:
 `expr.largest`, `expr.bold`, `expr.block` (a paragraph's first line),
 `expr.page(n)`, `expr.near_top(share)`, and `expr.where(test)` for one of
-yours. The packaged grammar is `pages` (`exprman._pages`), a file's first pages
+yours. The packaged grammar is `pages`, a file's first pages
 read by their layouts: cover sheets,
 cataloguing blocks, copyright lines, series, journals, the title page. A grammar
 can also be a function, `fn(t, book)`, returning fields.
@@ -382,25 +377,11 @@ A field uses calibre's name (`title`, `authors`, `publisher`, `series`, `pubdate
 | `wit.refresh(review [, books])` | apply automatic stale-book removal; returns removed book ids |
 | `wit.stale(snapshot)` | group stale pending decisions by book before confirming a write. For each approved group, set `snapshot.allow_stale[group.book]` to the returned `group.live` token before passing the snapshot to `wit.write` |
 | `wit.context(review [, settings])` | read or replace captured generation choices as a detached table |
-| `lulib._propose.changed(review)` | regenerate only changed fields using captured choices; returns count or nil and reason if choices are unavailable |
 | `wit.prune([review])` | drops the proposals whose value the record now holds |
-| `lulib._propose.propose(book, w [, review])` | waits: rank the book's values, reading only what was not kept, and keep them in the captured review; `w` is `lulib._propose.settings()` |
-| `lulib._generation.new(ids, settings, review [, {accept=}])` / `start(operation)` | capture scope and settings, then start after creating the review panel; accept is a guarded empty-field threshold; work admission is independent of review loading |
-| `lulib._generation.cancel(review)` | cancel the operation's own producers, leaving shared service workers available |
-| `lulib._generation.enrich(review, ids)` | start additional sources for captured books without replacing review scope or choices; false when already running; readiness survives panel closure and cancel stops this work too |
-| `lulib._generation.book_status(review, book)` | detached pending/failed/cancelled flags for a book, including local work, lookups and reranking |
-| `lulib._generation.status(review)` / `summary(review)` | detached per-book readiness snapshot / lightweight progress sentence; nil without a session operation |
-| `lulib._generation.get(review)` / `source(review, book)` | internal live operation / route a source update using its captured settings; get returns mutable Lua-owned state |
-| `lulib._dialogs.review_sources(review)` | choose metadata sources; returns `{services=, online=, titles=}` or nil on cancellation |
-| `lulib._ids` | a file's identifiers, and which are its own: `in_text`, `in_metadata`, `in_name`, `of`, `book`; `finders`, what finds them, each kept apart: add yours and only it runs |
-| `lulib._check` | how much of a value is on a file's pages, and whether a record is this book: `count`, `share`, `title`, `length`, `record`, `title_match`, `titles_agree`, `phrase`, `headline`, `minor` |
-| `lulib._kept` | what was worked out from a file, kept while the file is as it was read |
 | `net.enrich_many(ids [, {titles=, offline=, services=, review=, keys=, skip_datasets=, on_keys=, on_result=}])` | waits: ask about many books at once; keys reuses captured lookups by book, skip_datasets avoids repeat scans; callbacks receive `(book, keys)` and `(service, key, answer, error, cached)` including missing/failed outcomes |
 | `net.service.ask_all(name, keys [, fn])` | waits: a service asked about many works at once |
 | `net.service.define` `how.available` `how.covers` `how.identifies` | a service that can be absent; one answering for another, asked first; one that gives only an identifier |
-| `lulib._datasets`, `net.datasets` | the databases on this machine: `list`, `status`, `fetch`, `adopt`, `lines_with`, `arxiv_titles` |
 | `uiman.again(command, {args=, selection=})` | runs a command made in Lua so that it may open a second copy of a screen already open (`:new`) |
-| `lulib._rank`, `trust`, `lulib._sources` | what each value scores: how sure its reading is, agreement with the sources, and the record of review decisions on where it came from |
 | `mesr.found(value, text [, skip])` | how many of value's words the text holds as whole words, then how many there are; skip, a table of folded words not to count |
 | `mesr.cmp(kind, a, b)` | `"equal"`, `"contains"`, `"contained"`, `"near"` or `"differs"`, then both scores; kind `text`, `people`, `tags`, `date`, `ident`, or a field's name, compared as its kind (`pubdate` as a date, `identifier:isbn` as an identifier) |
 
@@ -714,7 +695,5 @@ single transaction; each candidate supplies `id` and optional `edited`.
 Neither operation writes to calibre. Ordinary candidate reads exclude rejected
 alternatives; `deep=true` includes them. `wit.filter_sources(review, allowed)`
 retires unselected metadata contributions while preserving accepted references.
-`net.records(book, found, {services=...})` and
-`lulib._sources.of(book, file, found, services)` apply the same selected service
-set to cached records. A service’s `offline=true` puts it in local preparation
+`net.records(book, found, {services=...})` limits cached records to the selected services. A service’s `offline=true` puts it in local preparation
 even when it does not cover a network counterpart.
