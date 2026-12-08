@@ -112,7 +112,7 @@ static void split(struct pager *pg) {
   free(pg->ln);
   free(pg->sec_head);
   pg->n = pg->nsec = 0;
-  qsort(r->spans, (size_t)r->nspans, sizeof *r->spans, by_offset);
+  if (r->nspans > 1) qsort(r->spans, (size_t)r->nspans, sizeof *r->spans, by_offset);
   size_t cap = 16;
   pg->ln = xcalloc(cap, sizeof *pg->ln);
   pg->sec_head = xcalloc(cap, sizeof *pg->sec_head);
