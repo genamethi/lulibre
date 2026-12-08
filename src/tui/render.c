@@ -243,7 +243,8 @@ static void render(struct tui *t) {
   /* the panel that was looking has lost the cursor to the list, which says
    * again what the preview shows (in the preview itself, to page or copy
    * from it, the cursor keeps what it was showing) */
-  if ((t->peek || t->preview_note) && t->focus->cls == &view_list) {
+  if ((t->preview_owner || t->peek || t->preview_note) && t->focus->cls == &view_list) {
+    t->preview_owner = NULL;
     t->peek = 0;
     free(t->preview_note);
     t->preview_note = NULL;

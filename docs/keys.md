@@ -86,13 +86,21 @@ field-editing controls; Sync membership follows the configured folder.
 
 ## Panels
 
-Panel movement, form editing and screen actions take precedence over normal
-application bindings. Other normal bindings, including Lua functions, are
-available throughout a view. A review’s information and preview panes inherit
-its actions; movement stays with the focused pane, and `q` closes the review.
-Commands and function bindings receive the book selected in the owning panel.
-A key bound specifically for the focused preview takes precedence over an
-inherited screen action.
+Movement and form editing stay with the focused pane. Review actions work in
+the Review panel, its information pane, and the preview showing its book.
+From that preview, `q` closes the Review. Bracket keys page an open preview
+from a companion pane. A key mapped specifically for the focused preview can
+override an inherited Review action.
+
+Search, filters, marks, sorting, grouping and book pickers act on the Library
+list or its preview. These bindings are skipped when the Library list is
+outside the active context, including when they share a prefix with another key.
+Metadata editing and copying a book use the book selected by the active panel.
+Help, window controls, and workspace switches remain available across panes.
+Custom normal-mode bindings are available throughout the view by default. Use
+`keymap.set("list", ...)` or `keymap.set("preview", ...)` for focus-specific
+commands, or bind a screen action for a command that belongs to a group of
+panes. A scripted panel's `pass` can restrict which normal commands it inherits.
 
 Sequences share a pending prefix across these scopes: panel `gg` does not block
 application `gp` or `gr`. An exact local action wins over a longer application

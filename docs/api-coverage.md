@@ -37,7 +37,6 @@ manual rather than represented as empty Lua stubs in LDoc.
 | `txt` | require; [indexed text and resource lifetime](api.md#a-files-text-txt) |
 | `mesr` | require; [comparison and canonical identifiers](api.md#grammars-and-wits-exprman-wit) |
 | `curl` | require; [requests, errors and cancellation](api.md#requests-curl) |
-| `expr.core` | internal native backend; use [expr](reference/library/expr.html) |
 | `lsqlite3` | require; bundled SQLite binding used by [sql](api.md#databases-sql); its connection and statement methods retain the binding's interface |
 
 `luv` is loaded by the runtime and available through `require`. Its event-loop
@@ -45,23 +44,18 @@ handles belong to the Lua state; tasks must close handles they create.
 `expr` also exposes LPeg's pattern constructors. Neither third-party API is
 redefined by the generated lulibre reference.
 
-## Packaged internals and extension points
-
-The reference includes every file under `lua/`; there are no implicit source
-exclusions. `lulib._*` and `exprman._pages` implement packaged commands and
-metadata processing. Inclusion documents current behavior and does not make
-every helper a stable extension interface.
+## Extension points
 
 Use [function overrides](api.md#overriding-lulibres-own-behaviour), grammar
-registration, `lulib._layouts.add`, rewrite definitions, metadata service
-definitions, settings, events, commands and screen actions to extend lulibre.
-Internal functions are conditionally exposed by `expose_modules`.
-[`lulib._expose`](reference/library/lulib._expose.html) implements that lookup
-policy; scripts do not need to call the helper to override a module function.
+registration, metadata service definitions, settings, events, commands and
+screen actions to extend lulibre. The generated reference covers the modules
+listed above. Internal helpers can be made visible through `expose_modules`;
+their availability for inspection or overrides does not add them to the
+documented API.
 
 ## Coverage checks
 
-`make api` checks source inclusion, module navigation, exported Lua function
+`make api` checks the public module inventory, module navigation, exported Lua function
 anchors, native function names, registered globals, event names, settings and
 commands. Markdown rendering and local reference links are checked too.
 `python3 tools/docs/check.py --site site` checks the complete generated site's

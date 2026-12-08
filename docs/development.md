@@ -255,7 +255,7 @@ shell configuration or LuaRocks user configuration is edited. Some older
 Markdown rocks do not load on Lua 5.5; the supported toolchain avoids that
 combination and checks that markup renders.
 
-Every file under `lua/` is listed in `config.ld`, including internal helpers.
+`config.ld` lists the Lua modules with a documented API.
 The [API inventory](api-coverage.md) describes visibility and native API
 coverage. A module's opening comment starts with `---` and names the module
 with `@library` (or `@submodule` for files sharing a module page). Each exported
@@ -268,7 +268,7 @@ Write contracts that stand alone. Internal planning references do not belong
 in API prose. A literal double hyphen in a comment can confuse LDoc's parser;
 check the rendered entry after editing a command example.
 
-`tools/docs/check.py` checks all source entries and exported function anchors,
+`tools/docs/check.py` checks the public module inventory and exported function anchors,
 native registrations, settings, commands and events. The checks establish
 coverage and navigation, not the correctness of every contract. Native APIs
 are maintained in `docs/api.md`; LDoc's Manual menu links to their sections.

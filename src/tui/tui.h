@@ -398,6 +398,7 @@ struct workspace {
   sqlite3_int64 peek;
   char *preview_note;
   void *last_window, *last_panel;
+  struct panel *preview_owner; /* the panel supplying the preview’s book or note */
   struct panel *screen_tab;
 };
 
@@ -484,6 +485,7 @@ struct node *wm_find(struct tui *t, const struct view_class *cls);
 
 int preview_locate(struct tui *t, sqlite3_int64 book, sqlite3_int64 file, long long stamp,
                    int page, const char *needle, double y, const char **error);
+int preview_available(struct tui *t);
 void preview_scroll(struct tui *t, int delta);
 void preview_page(struct tui *t, int delta);
 void preview_pan(struct tui *t, int delta);
@@ -564,7 +566,7 @@ int panel_place(const struct panel *p); /* -1 for none */
 void panel_set_pass(struct panel *p, const char *commands);
 int panel_allows_binding(const struct binding *b, const void *panel);
 struct panel *panel_view_owner(struct tui *t);
-int panel_match(struct panel *p, const uint32_t *keys, int n, int *place, int *longer);
+int panel_match(struct panel *p, const uint32_t *keys, int n, int inherited, int *place, int *longer);
 void panel_dispatch(struct panel *p, int place, int action, const uint32_t *keys, int n);
 int panel_search_key(struct tui *t, struct panel *p, uint32_t key);
 void console_action(struct tui *t, void *state, int action);
@@ -703,6 +705,7 @@ int command_remove_lua(const char *name);
 void commands_drop_lua(void);
 /* Run "name args". Unknown commands report in the message line. */
 int tui_library_context(struct tui *t, const char *command);
+int tui_binding_available(struct tui *t, const struct binding *binding);
 void panel_move_command(struct panel *p, const char *args);
 struct panel *panel_owner_at(struct tui *t, struct node *node);
 void tui_exec(struct tui *t, const char *line);
@@ -818,6 +821,7 @@ struct tui {
    * Tab and Esc go back to them (wm_focus_panel, wm_focus_back); found again
    * by wm_leaf_of, so one that has closed is simply not found */
   void *last_window, *last_panel;
+  struct panel *preview_owner; /* the panel supplying the preview’s book or note */
   void *key_scope; /* identity only: normal-mode prefixes end when focus changes */
   /* a terminal paste in progress (input.c): keys held while they might be one
    * of its markers, and the text between the markers */

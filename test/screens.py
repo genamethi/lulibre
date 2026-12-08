@@ -275,6 +275,22 @@ end)
 keymap.set("n","g~",function(o) note("view callback|"..tostring(o.book)) end)
 cmdman.create("viewcommand",function(o) note("view command|"..tostring(o.book)) end)
 keymap.set("n","g!","viewcommand")
+-- A panel that doesn't supply the preview must not steal its Review actions.
+cmdman.create("previewcompanion", function()
+  local p <close> = uiman.panel { title = "Unrelated panel", side = "bottom", rows = { { "fixture" } } }
+  taskman.sleep(4000)
+end)
+keymap.set("n", "g;", function() note("eligible short binding") end)
+keymap.set("n", "g;f", "filter title:missing")
+keymap.set("preview", "g!", function(o) note("preview override|"..tostring(o.book)) end)
+cmdman.create("onlypanelfixture", function()
+  local p <close> = uiman.panel { title = "Commands with no preview", rows = { { "fixture" } } }
+  p:wait()
+end)
+keymap.set("n", "g=", function() note("no-preview short binding") end)
+keymap.set("n", "g=]", "preview page +1")
+keymap.set("n", "g+", function() note("no-book short binding") end)
+keymap.set("n", "g+e", "edit")
 -- a dialog: a box ticked, a choice stepped through, a value typed, an action
 cmdman.create("demodialog", function()
   local did, v = uiman.form {
@@ -498,6 +514,8 @@ keys("q",0.4)
 # Default global bindings and owning review actions work across the whole view.
 keys(":evidencereview\r", 1)
 keys("g~g!", 0.5)        # title; shared g prefix; callback and command use book 2
+keys("g;", 0.3)           # the unavailable Library sequence must not delay the short key
+scoped_short_ran = "eligible short binding" in open(out).read()
 keys("i", 0.5)
 keys(":previewproof jump\r", 0.3)
 keys("[", 0.3)
@@ -505,10 +523,12 @@ keys(":previewproof back\r", 0.3)
 keys("]", 0.3)
 keys(":previewproof forward\r", 0.3)
 keys(":staleevidence\r", 0.3)
-keys(":focus k\r", 0.3)  # information pane above the review
+keys("\t", 0.3)  # cycle from Review to its information panel
 keys("g~g!", 0.3)
 keys(":focus l\r", 0.3)  # the single preview
 keys("g~g!", 0.3)
+keys(":previewcompanion\r", 0.4)
+keys(":focus back\r", 0.4)  # return from the unrelated panel to the same preview
 keys("[i", 0.4)           # review evidence action inherited by the preview
 keys(":previewproof inherited\r", 0.3)
 keys("q", 0.5)            # close the compound review from its preview
@@ -687,6 +707,10 @@ keys("d", 0.4)
 keys("y\r", 0.4)
 keys(":reviewfixturestate\r", 0.4)
 keys("q", 0.4)
+keys(":onlypanelfixture\r", 0.4)
+keys(":only\r", 0.5)
+keys("g=g+", 0.3)
+keys("q", 0.4)
 keys(":q\r", 0)
 end = time.time() + 5
 while time.time() < end:
@@ -752,7 +776,10 @@ check("Review preserves its displayed alternative across workspace switches",
 check("Sync automatically uses staged files in its own review", "workspace|sync|sync|-" in got and "sync membership|1" in got)
 check("closing Review returns to Library", "workspace fixture closed" in got)
 check("review globals share local prefixes and receive the owning book in every pane", got.count("view callback|2") == 3
-      and got.count("view command|2") == 3)
+      and got.count("view command|2") == 2 and "preview override|2" in got)
+check("an unavailable Library sequence cannot hold a global binding open", scoped_short_ran)
+check("preview and edit prefixes are skipped when their targets are absent",
+      "no-preview short binding" in got and "no-book short binding" in got)
 check("evidence jumps to its page and bracket keys page from review", "preview|jump|2|3" in got
       and "preview|back|2|2" in got and "preview|forward|2|3" in got)
 check("preview inherits review actions and closes the compound view", "preview|inherited|2|3" in got
