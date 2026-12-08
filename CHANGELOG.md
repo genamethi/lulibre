@@ -4,83 +4,47 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 ## In development
 
-- Review actions follow the panel supplying the preview. Library and preview shortcuts only match when their destination is available.
-- The generated Lua reference covers public modules and links to the native API guide.
+Changes on the `0.4.0` branch after the `v0.4.0-alpha.2` tag.
 
-- Library field completion offers related-book and library values. Completing a list item preserves preceding items and add/remove operators.
-- Review refreshes rebuild the books affected by a proposal or record change and send changed row ranges to the panel.
-- Fixed a pager diagnostic that corrupted the tab bar under UBSan.
-- Restored watchdog reporting and cancellation in ThreadSanitizer builds.
+- Library editing offers values from related books and the library. List completion preserves earlier items and add/remove operators.
+- Review refreshes rebuild affected books and publish changed row ranges while keeping the selected row and viewport in place.
+- Review actions follow the panel that supplies the preview. Library, book and preview shortcuts match only when their target is available, while window controls and workspace switching remain available across panes.
+- The generated Lua reference covers the public Lua modules and links to the native API guide. Internal helpers remain available for optional overrides through `expose_modules`.
+- Fixed a pager diagnostic that corrupted the tab bar under UBSan and restored watchdog reporting and cancellation in TSan builds.
 
 ## 0.4.0
 
 **0.4.0-alpha.2**
 
-- Review rechecks selected live values before submitting an approved stale write. Pending clears preserve books removed and added back during confirmation or writing.
-- Made review acceptance independent. Other reviews supply explicit alternatives without populating empty proposal fields or inheriting decisions. Writes submit only the current review's decisions.
-- Added selected-field and identifier stale-book clearing, both enabled by default, and book-level stale write/clear choices across a pending batch. Cleared and completed books reject late results.
-- Added configurable FIFO history of accepted and manual values per book and field, including native edit completion. Discarding reviews deletes proposals while preserving bounded acceptance history.
+### Review and editing
 
-- Clarified proposal controls for network access, cached sources, display scores and automatic acceptance. Documented how earlier accepted choices persist across proposal runs.
+- Saved reviews keep independent decisions and proposal provenance. Values from another review can be selected explicitly, and writes submit only the current review’s decisions.
+- Review confirms the values to write and rechecks live metadata after confirmation. A pending clear preserves a book that was removed and added back, and write completion preserves newer decisions and proposals.
+- Changes to selected live fields or identifiers clear stale review books by default. With automatic clearing disabled, Review flags stale books and offers write or clear choices. Saved generation choices can be used to rerun changed fields.
+- Bounded per-book field history survives clearing or discarding a review and supplies suggestions for metadata editing. Review also completes individual list items using alternatives, related books and library values. Direct `:edit` targets the focused book.
+- Review supports field and book acceptance, bulk acceptance, manual edits and blanks. Displaying a different source or alternative leaves the pending decision as it was. Rejected and completed items leave the pending list.
 
-- Restored Review field completion from proposals, related books and library values. List fields complete individual items, and uncommon library values remain available.
-- Direct `:edit` writes target the focused panel book.
-- Added task names, parent ids, wait reasons, deadlines and recent results to `:tasks`. Inspection works while Lua is busy. Named tasks log their start and result; proposal phases and metadata workers identify their work.
+### Workspaces and proposal review
 
-- Restored Review Enter editing, c clearing and reject hints. Enforced Library command ownership at execution and prompt entry, including rebound commands and Library pickers.
-- Restored focus to the dialog's opening pane after closing a docked dialog; navigation and inherited Review actions no longer diverge after choosing sources.
-- Added advancing field/book acceptance and transactional A bulk acceptance; f/F now select displayed provenance without making decisions. Rejected and completed written items leave pending Review, restoring selection to the next book header.
-- Added individual metadata source selection and readiness to proposal/additional-source dialogs, filtering cached records as well as requests. Fixed local services without a network counterpart being skipped offline. Article/chapters and repository venues no longer become book publisher/series proposals.
-- Reserved stable, divided task/error/warning counter sections with five-digit minimum widths that grow without shrinking.
+- Library, Review, Sync and Configuration retain independent navigation and preview state. Sync reviews staged files, and Library marks stay in Library.
+- Review opens before local preparation finishes and reports outstanding sources. Large reviews load in configurable groups, and actions on the whole review include books beyond the loaded groups.
+- Late proposals keep arrival order, selection and expansion state. Book headers show proposal and field counts, pending sources and unseen arrivals. The information pane shows source passages, and `i` jumps to the evidence page.
+- Normal key sequences work across companion panes with precedence for local actions and prompt editing. Brackets page the preview, and Alt+n loads another Review group.
 
-- Added persistent Library, Review, Sync and Configuration workspaces with independent navigation and preview state. Sync follows staged files through the shared review workflow. Library marks do not leak into review command selections.
-- Persisted first-visible-proposal arrival order, appended new books without reordering existing books, and loaded subsequent batches automatically near the viewport end. Whole-review actions include unloaded books; captured membership is written in bulk.
-- Moved review identity and complete-scope book/decision/proposal/field counts into the contextual status bar. Added monochrome proposal/field and global task/error/warning icons. Removed the review’s loading explanation row and database ids/count prose from author-title headers.
+### Metadata sources and datasets
 
-- Restored review information and page passages above the field list, beside a single preview (60/40 above, about 30% below). Added evidence-page navigation on `i` and expanded live identifier rows. Moved next-group loading to Alt+n so brackets always page the preview.
-- Unified normal key sequence matching across panels, forms, preview, console and pager. Normal bindings are available across a view, auxiliary panes inherit screen actions and the selected book, and local navigation, prompt input and explicit custom-panel restrictions retain precedence.
+- Proposal dialogs let users choose individual sources and control network access, cached results and automatic acceptance. Source choices apply to both requests and cached records.
+- Crossref DOI and Open Library lookups batch up to 20 identifiers. Responses are validated before caching so broken or incomplete replies can be retried. Online arXiv parsing uses LuaExpat.
+- Processes sharing the metadata cache coordinate request pacing and preserve requested pauses across restarts. Concurrent first opens retry lock contention while enabling WAL, and cancelled workers settle queued callers.
+- `lulibre datasets` and `make datasets` list, fetch or adopt datasets without opening a library. Failed adoption preserves the existing dataset. The Pixi environment includes Kaggle’s `six` dependency.
 
-- Bulk-loaded review memberships, candidates and shared choices instead of querying each field separately. Saved and active reviews load configurable groups (`review_batch`, default 25); proposal work and provider request batches proceed independently. Reused evidence caches and live values while constructing rows.
-- Fixed Alt bindings with legacy terminal escape codes and preserved shifted Alt letter case.
-- Added book-heading proposal/field counts, pending-source indicators and unvisited-arrival counts. Added Alt+x/Alt+X for proposed-field expansion and `review_expand` policies `never`, `all`, `proposals` and `arrival`, preserving selection and manual expansion choices.
+### Diagnostics and documentation
 
-- Opened interactive proposal review before local preparation. Dataset scans cover the captured selection once. Review progress reports local and source readiness, with cancellation independent of closing the panel.
-- Kept book/field rows and displayed alternatives stable as sources arrive. Late witnesses append without replacing accepted choices; expansion includes live fields and remembers the cursor. Restored page-evidence badges and added a separate alternative counter alongside confidence and review provenance.
+- `:tasks` shows task names, parent IDs, wait reasons, deadlines and recent outcomes. Task inspection remains available while Lua is busy.
+- API builds check coverage, rendered Markdown and local links, and the tmux guide covers image-enabled builds and notcurses startup.
 
-- Made dataset adoption replace its canonical link atomically. Staging, symlink or rename failures leave the existing dataset intact, and non-regular sources are rejected. Documented reuse of existing and dated downloads, cache locations and freshness behavior without automatic directory discovery.
+### Changes carried forward from the unreleased 0.3.0
 
-- Validated arXiv Atom responses with LuaExpat before caching: malformed XML, error feeds, incomplete result lists and unexpected identifiers remain retryable failures. Cached entries carry their namespaces, and versioned/unversioned identifiers, numeric entities and CDATA are read consistently. Legacy cached fragments remain readable.
-- Added the `luaexpat` runtime rock for online arXiv parsing. Its absence is reported before sending a request; other metadata services remain available.
-
-- Restored Crossref DOI and Open Library requests in batches of up to 20 identifiers, with separate cache records for each key. Crossref DOIs containing commas or whitespace use the single-record endpoint directly; incomplete or inconsistent batch replies are rejected without fallback requests.
-- Validated JSON metadata replies before caching them. Broken Crossref title and zbMATH responses no longer become missing records, and mismatched identities, invalid envelopes and unreadable records remain retryable failures. Genuine missing-record responses and provider pauses retain their existing behavior.
-
-- Fixed concurrent first opens of the metadata cache by retrying SQLite lock contention while enabling WAL.
-- Persisted service pacing and requested pauses across process/script restarts, including HTTP-date Retry-After. Processes sharing a cache coordinate requests by rate group; Crossref DOI and title paths share a group. Waiting requests recheck cached answers before sending.
-- Fixed service-worker cancellation and setup failures stranding queued callers, and a new request replacing a failed result before older callers resumed. Invalid callback result maps and empty answer strings are rejected without caching them as missing records.
-
-- Restored `lulibre datasets` and `make datasets`: list, choose downloads, fetch named datasets or adopt existing files without opening a library. Blank input fetches nothing; invalid names are checked before downloading and failed operations return failure. Fresh and relative dataset directories are supported.
-
-- Fixed panel key routing so shared prefixes cannot execute unlisted commands or function bindings. Help, console and window utilities remain reachable, screen actions retain precedence, and dead prefixes return movement to the focused panel. Review permits preview and yank commands through the same policy.
-
-- Restored Lua API coverage for systemd integration, module exposure, iterator operations and case conversion. Added a native API inventory, panel method contracts and missing setting descriptions.
-- Made API builds discover tools through recipe-local LuaRocks paths, with an explicit isolated documentation toolchain and preserved LDoc overrides. Builds now fail on warnings, unrendered Markdown, missing API entries and broken local links; the documentation site runs the same checks.
-
-- Changed reviews to share one accepted choice per book and field while retaining each review's contributions and provenance. Manual edits in review create shared pending candidates; edits elsewhere affect the live record.
-- Added confirmed writes, selecting and writing this review's suggestions, changed-value indicators, and dropping or regenerating stale contributions using saved generation choices.
-- Fixed pending choices and newly generated contributions being removed by completion of an older write. Captured review destinations survive switching views; cancelled enrichment children settle their parent.
-- Migrated saved marks to shared choices without deleting alternatives. Conflicting old marks select the most recently opened review, then newest candidate, because old databases did not record acceptance order.
-
-- Removed internal design-document references from the generated Lua API documentation.
-
-- Added a tmux guide covering image-enabled builds and notcurses startup parsing.
-
-- Fixed review selection and viewport movement when proposal rows arrive. Panel actions identify the displayed item and content; refreshes no longer evict queued actions. Evidence reads run separately and obsolete answers are discarded.
-- Fixed cycling alternatives losing the chosen value after reranking, and accepting an edited alternative clearing the edit.
-
-\* 0.4.0-alpha.2 includes every change made for 0.3.0, which was not released.
-
-- Added saved reviews. A review keeps its own proposals and marks, and can be named, reopened, discarded and added to. `a`, `e` and `r` only mark; `w` writes what is marked as one batch; `:review deep` shows what a review otherwise hides.
 - Changed `:propose` to keep what it works out from a file, so a new online answer or a changed setting only ranks again. Each value is scored on its own, and review names the reading it came from.
 - Changed `:propose` to compare an online record with the file's pages before trusting it, and to tell a file's own identifiers from those it cites. The thresholds are settings.
 - Added the `pages` grammar, which reads cover sheets, cataloguing blocks, copyright lines, series and journal headings, and made `front` an example.
