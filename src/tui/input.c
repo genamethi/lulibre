@@ -190,8 +190,23 @@ static void on_mouse(struct tui *t, const struct ncinput *ni) {
 
 /* Normal views share one pending sequence. Local controls and screen actions
  * are matched as complete sequences, rather than reserving their first key. */
-static int pager_binding(const struct binding *b, const void *unused) {
-  return keymap_command_in(b, "help console messages prompt focus split close only resize preview yank source config");
+struct binding_context {
+  struct tui *t;
+  struct panel *panel;
+  int pager;
+};
+
+static int specific_binding(const struct binding *b, const void *ud) {
+  const struct binding_context *c = ud;
+  return tui_binding_available(c->t, b);
+}
+
+static int normal_binding(const struct binding *b, const void *ud) {
+  const struct binding_context *c = ud;
+  if (!tui_binding_available(c->t, b)) return 0;
+  if (c->pager)
+    return keymap_command_in(b, "help console messages prompt focus split close only resize preview yank source config");
+  return !c->panel || panel_allows_binding(b, c->panel);
 }
 
 static void run_binding(struct tui *t, const struct binding *b) {
@@ -216,14 +231,13 @@ static void normal_key(struct tui *t, uint32_t key) {
   struct panel *focused = focus->cls == &view_panel ? focus->state : NULL;
   struct panel *owner = focus->cls == &view_pager ? NULL : panel_view_owner(t);
   unsigned view = focus->cls == &view_list ? MODE_LIST : focus->cls == &view_preview ? MODE_PREVIEW : 0;
-  keymap_allow_fn allow = focus->cls == &view_pager ? pager_binding : owner ? panel_allows_binding : NULL;
-  const void *policy = owner;
+  struct binding_context context = {t, owner, focus->cls == &view_pager};
   for (int attempt = 0; attempt < 2; attempt++) {
     if (t->km->npending == KEYSEQ_MAX) t->km->npending = 0;
     t->km->pending[t->km->npending++] = key;
     const uint32_t *keys = t->km->pending;
     int n = t->km->npending, action = 0, place = -1, longer = 0, more = 0;
-    if (focused) action = panel_match(focused, keys, n, &place, &longer);
+    if (focused) action = panel_match(focused, keys, n, 0, &place, &longer);
     else if (focus->cls == &view_console) action = ctx_match(KC_CONSOLE, keys, n, t->km->leader, 0, &longer);
     else if (focus->cls == &view_pager) action = ctx_match(KC_PAGER, keys, n, t->km->leader, 0, &longer);
     if (action) {
@@ -235,15 +249,13 @@ static void normal_key(struct tui *t, uint32_t key) {
       tui_dirty(t);
       return;
     }
-    const struct binding *specific = view ? keymap_match(t->km, view, keys, n, NULL, NULL, &more) : NULL;
+    const struct binding *specific = view ? keymap_match(t->km, view, keys, n, specific_binding, &context, &more) : NULL;
     if (specific && !longer && !more) {
       t->km->npending = 0; run_binding(t, specific); tui_dirty(t); return;
     }
     longer |= more;
     if (owner && owner != focused) {
-      action = panel_match(owner, keys, n, &place, &more);
-      /* Navigation belongs to the focused pane; closing belongs to the view. */
-      if (place == KC_PANEL && action != PA_CLOSE) action = 0;
+      action = panel_match(owner, keys, n, 1, &place, &more);
       if (action && !longer && !more) {
         t->km->npending = 0;
         panel_dispatch(owner, place, action, keys, n); tui_dirty(t); return;
@@ -254,7 +266,7 @@ static void normal_key(struct tui *t, uint32_t key) {
       t->km->npending = 0; return;
     }
     int global_longer = 0;
-    const struct binding *b = keymap_match(t->km, MODE_NORMAL | view, keys, n, allow, policy, &global_longer);
+    const struct binding *b = keymap_match(t->km, MODE_NORMAL, keys, n, normal_binding, &context, &global_longer);
     if (b && !longer && !global_longer) {
       t->km->npending = 0; run_binding(t, b); tui_dirty(t); return;
     }

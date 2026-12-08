@@ -69,6 +69,7 @@ static void save_workspace(struct tui *t) {
   w->preview_note = t->preview_note;
   w->last_window = t->last_window;
   w->last_panel = t->last_panel;
+  w->preview_owner = t->preview_owner;
   w->screen_tab = t->screen_tab;
 }
 
@@ -83,6 +84,7 @@ static void load_workspace(struct tui *t, int id) {
   t->preview_note = w->preview_note;
   t->last_window = w->last_window;
   t->last_panel = w->last_panel;
+  t->preview_owner = w->preview_owner;
   t->screen_tab = w->screen_tab;
   memset(w, 0, sizeof *w);
 }

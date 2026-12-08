@@ -205,15 +205,20 @@ void panel_close(struct panel *p) {
   wm_undock(p->t, p); /* frees the window, which calls destroy() below */
 }
 
+static void release_preview(struct panel *p) {
+  struct tui *t = p->t;
+  if (t->preview_owner != p) return;
+  t->preview_owner = NULL;
+  t->peek = 0;
+  free(t->preview_note);
+  t->preview_note = NULL;
+  preview_book_changed(t);
+}
+
 /* The window is going away, by panel_close, panel_hide, <C-w>c, or at exit. */
 static void destroy(struct tui *t, void *state) {
   struct panel *p = state;
-  t->peek = 0;
-  if (t->preview_note) {
-    free(t->preview_note);
-    t->preview_note = NULL;
-  }
-  preview_book_changed(t);
+  release_preview(p);
   if (!p->hidden) gone(p);
 }
 
@@ -271,7 +276,7 @@ int panel_allows_binding(const struct binding *b, const void *panel) {
 /* State pointers are found in the live tree before use, never kept as nodes
  * across a window close. Auxiliary panes inherit their owning screen. */
 struct panel *panel_owner_at(struct tui *t, struct node *node) {
-  if (node && node->cls == &view_preview) node = t->last_panel ? wm_leaf_of(t, t->last_panel) : NULL;
+  if (node && node->cls == &view_preview) node = t->preview_owner ? wm_leaf_of(t, t->preview_owner) : NULL;
   if (!node || node->cls != &view_panel) return NULL;
   struct panel *p = node->state;
   if (p->place >= 0 || p->of_screen < 0) return p;
@@ -288,12 +293,14 @@ struct panel *panel_view_owner(struct tui *t) {
   return panel_owner_at(t, t->focus);
 }
 
-int panel_match(struct panel *p, const uint32_t *keys, int n, int *place, int *longer) {
-  int contexts[] = { KC_PANEL, p->form ? KC_FORM : -1, p->place };
+int panel_match(struct panel *p, const uint32_t *keys, int n, int inherited, int *place, int *longer) {
+  int contexts[] = { KC_PANEL, p->form && !inherited ? KC_FORM : -1, p->place };
   *longer = 0;
   for (int i = 0; i < 3; i++) {
     int more = 0;
-    int action = ctx_match(contexts[i], keys, n, p->t->km->leader, contexts[i] == KC_FORM && p->form != FORM_STAGED ? FA_EDIT : 0, &more);
+    int only = inherited && contexts[i] == KC_PANEL ? PA_CLOSE :
+               contexts[i] == KC_FORM && p->form != FORM_STAGED ? FA_EDIT : 0;
+    int action = ctx_match(contexts[i], keys, n, p->t->km->leader, only, &more);
     *longer |= more;
     if (action) { *place = contexts[i]; return action; }
   }
@@ -449,6 +456,7 @@ static void follow(struct panel *p) {
     return;
   if (p->pv_set && p->open && !p->hidden) {
     struct tui *t = p->t;
+    t->preview_owner = p;
     free(t->preview_note);
     t->preview_note = p->pv_note ? xstrdup(p->pv_note) : NULL;
     t->peek = p->pv_note ? 0 : p->pv_id;
@@ -458,8 +466,11 @@ static void follow(struct panel *p) {
   if (!p->follow || !p->open || p->hidden || p->cur < 0 || p->cur >= p->nrows) return;
   struct tui *t = p->t;
   sqlite3_int64 id = p->rows[p->cur].id; /* negative for a file staged from the sync folder */
-  sqlite3_int64 was = t->peek;
+  int had_override = t->peek || t->preview_note;
+  t->preview_owner = p;
   t->peek = 0;
+  free(t->preview_note);
+  t->preview_note = NULL;
   if (t->workspace != 0) {
     t->peek = id;
     preview_book_changed(t);
@@ -468,7 +479,7 @@ static void follow(struct panel *p) {
      * looked at: the preview shows it without the list moving */
     if (!rows_goto_id(t, id)) t->peek = id;
     preview_book_changed(t);
-  } else if (was) {
+  } else if (had_override) {
     preview_book_changed(t);
   }
 }
@@ -501,8 +512,9 @@ int panel_status(struct tui *t, const char **left, const char **right) {
 }
 
 int panel_points_at(const struct panel *p, sqlite3_int64 *id) {
-  if (!p->follow || !p->open) return 0;
-  *id = p->cur >= 0 && p->cur < p->nrows ? p->rows[p->cur].id : 0;
+  if (!p->open || (!p->follow && !p->pv_set)) return 0;
+  *id = p->pv_set ? (p->pv_note ? 0 : p->pv_id)
+      : p->cur >= 0 && p->cur < p->nrows ? p->rows[p->cur].id : 0;
   return 1;
 }
 
@@ -522,10 +534,7 @@ void panel_set_preview(struct panel *p, int set, sqlite3_int64 id, const char *n
   if (set) {
     follow(p);
   } else if (p->open && !p->hidden) {
-    free(p->t->preview_note);
-    p->t->preview_note = NULL;
-    p->t->peek = 0;
-    preview_book_changed(p->t);
+    release_preview(p);
     follow(p);
   }
   tui_dirty(p->t);

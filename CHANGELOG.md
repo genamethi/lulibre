@@ -4,6 +4,7 @@ Versions follow [semantic versioning](https://semver.org). The version is set in
 
 ## In development
 
+- Review actions follow the panel supplying the preview. Library and preview shortcuts only match when their destination is available.
 - The generated Lua reference covers public modules and links to the native API guide.
 
 - Review rechecks selected live values before submitting an approved stale write. Pending clears preserve books removed and added back during confirmation or writing.

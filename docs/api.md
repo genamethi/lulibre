@@ -527,10 +527,12 @@ and its actions, with the keys each is on by default and what it does;
 `keymap.set(screen, key, action)` rebinds them as it rebinds a place's
 (keys.md), and the list's bar shows the hint's actions with the keys they
 are on now. Panel movement, form editing, screen actions and explicit `keys`
-take precedence over normal bindings; otherwise commands and Lua function
-bindings are available. Auxiliary information panes and the preview inherit
-the owning screen’s actions and command book. Focused preview bindings take
-precedence over inherited actions, and navigation stays in the focused pane.
+take precedence over normal bindings. Auxiliary information panes and the
+preview showing a screen's book inherit that screen's actions and command
+book. Focused preview bindings take precedence over inherited actions, and
+navigation stays in the focused pane. A book-following panel supplies its
+selected book as the selection for commands and callbacks. See
+[Panels](keys.md#panels) for the normal binding scopes.
 
 An explicit `pass = "preview yank"` restricts other normal commands by their
 complete first word. Common utility commands remain available: `help`,
@@ -538,7 +540,7 @@ complete first word. Common utility commands remain available: `help`,
 `preview`, `yank`, `source` and `config`. The restriction filters every candidate,
 including longer sequences and retries after an invalid prefix. Unlisted
 commands and functions cannot pass through a shared prefix. Without `pass`,
-normal bindings have no such restriction. A dead prefix retries its last key
+normal bindings follow their ordinary scope. A dead prefix retries its last key
 in all scopes. Focus and input-mode changes clear the pending sequence;
 keymap changes apply immediately. Prompts, pickers and text selection keep
 their own keys. For lists without a named screen, `keys` explicitly claims

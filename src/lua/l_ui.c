@@ -938,12 +938,10 @@ void lapi_spawn_ref(struct app *app, int ref, const char *name, const char *arg)
   if (t) {
     struct panel *owner = panel_view_owner(t);
     sqlite3_int64 book = 0;
-    r->book = owner && panel_points_at(owner, &book) ? book
-              : t->peek                              ? t->peek
-              : t->workspace == 0                    ? rows_current(t)
-                                                     : 0;
-    sqlite3_int64 *ids = t->workspace == 0 ? rows_selection(t, &r->nselection) : NULL;
-    if (t->workspace != 0 && r->book) {
+    int panel_book = owner && panel_points_at(owner, &book);
+    r->book = owner ? book : t->peek ? t->peek : t->workspace == 0 ? rows_current(t) : 0;
+    sqlite3_int64 *ids = !owner && t->workspace == 0 ? rows_selection(t, &r->nselection) : NULL;
+    if ((panel_book || t->workspace != 0) && r->book) {
       r->nselection = 1;
       ids = xmalloc(sizeof *ids);
       ids[0] = r->book;
